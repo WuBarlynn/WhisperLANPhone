@@ -1,0 +1,638 @@
+{
+  "catalog_version": 1,
+  "verified_file_bytes": true,
+  "generated_at": "2026-10-09T08:10:13.937428+00:00",
+  "models": [
+    {
+      "model_id": "base.en",
+      "model_repo": "argmaxinc/whisperkit-coreml",
+      "model_revision": "0f63a7800b00dd0226abd051b906c246e1907482",
+      "model_subdirectory": "openai_whisper-base.en",
+      "tokenizer_repo": "openai/whisper-base.en",
+      "tokenizer_revision": "911407f4214e0e1d82085af863093ec0b66f9cd6",
+      "whisperkit_revision": "e2adabbe7d98dc4d0ab9a5b75424ecc42a9cdbef",
+      "total_bytes": 150461257,
+      "files": [
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/AudioEncoder.mlmodelc/analytics/coremldata.bin",
+          "local_path": "model/AudioEncoder.mlmodelc/analytics/coremldata.bin",
+          "bytes": 243,
+          "sha256": "c4e096b2abd561f00b9b698401df3fbe1a0d0c8d2476ff19cb4e1995680e827e"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/AudioEncoder.mlmodelc/coremldata.bin",
+          "local_path": "model/AudioEncoder.mlmodelc/coremldata.bin",
+          "bytes": 347,
+          "sha256": "e316980638e2099e83cb1a93b903717dc12b3c2168d0ab69113764c3767696ba"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/AudioEncoder.mlmodelc/metadata.json",
+          "local_path": "model/AudioEncoder.mlmodelc/metadata.json",
+          "bytes": 1863,
+          "sha256": "d6785fae31c3f86d60058c14c79902f716f106dd9e36af7d3fe78b9c34867fce"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/AudioEncoder.mlmodelc/model.mil",
+          "local_path": "model/AudioEncoder.mlmodelc/model.mil",
+          "bytes": 579125,
+          "sha256": "dc74813e26fce790fe22a33dcef8be535b9dce566f38a8bdb677f5e07dcf9138"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/AudioEncoder.mlmodelc/model.mlmodel",
+          "local_path": "model/AudioEncoder.mlmodelc/model.mlmodel",
+          "bytes": 79853,
+          "sha256": "1d42038f84b508da5ce9b953302387ffedc097c346d36a56b765109002b6080e"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/AudioEncoder.mlmodelc/weights/weight.bin",
+          "local_path": "model/AudioEncoder.mlmodelc/weights/weight.bin",
+          "bytes": 41189632,
+          "sha256": "74f15e6d2f7694af54e90227cbf22fd6c04082638f163b78a909967b16edc1c7"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/MelSpectrogram.mlmodelc/analytics/coremldata.bin",
+          "local_path": "model/MelSpectrogram.mlmodelc/analytics/coremldata.bin",
+          "bytes": 243,
+          "sha256": "7f77e6457285248f99cd7aa3fd4cc2efbb17733e63e7023ac53abe1f95785d07"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/MelSpectrogram.mlmodelc/coremldata.bin",
+          "local_path": "model/MelSpectrogram.mlmodelc/coremldata.bin",
+          "bytes": 328,
+          "sha256": "dabdc5aa69f6ef4d97dc9499f5c30514e00e96b53b750b33a5a6471363c71662"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/MelSpectrogram.mlmodelc/metadata.json",
+          "local_path": "model/MelSpectrogram.mlmodelc/metadata.json",
+          "bytes": 1848,
+          "sha256": "66a60d0babfcae566910a6d699471efde002d92205a7d349e16989ca4d6729d3"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/MelSpectrogram.mlmodelc/model.mil",
+          "local_path": "model/MelSpectrogram.mlmodelc/model.mil",
+          "bytes": 10176,
+          "sha256": "b8063d8e57c113472ac7c2d248e44383568a018978a753c1884ac406b997a374"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/MelSpectrogram.mlmodelc/weights/weight.bin",
+          "local_path": "model/MelSpectrogram.mlmodelc/weights/weight.bin",
+          "bytes": 354080,
+          "sha256": "ee77f9b67765f7abc33f16374081b2389cf1d3a89536187b241950c5a2e5d6c1"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/TextDecoder.mlmodelc/analytics/coremldata.bin",
+          "local_path": "model/TextDecoder.mlmodelc/analytics/coremldata.bin",
+          "bytes": 243,
+          "sha256": "e870aac5de88676c1ad93cb3939f257e6de30e5235c3f9d7686398ebecafdb8d"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/TextDecoder.mlmodelc/coremldata.bin",
+          "local_path": "model/TextDecoder.mlmodelc/coremldata.bin",
+          "bytes": 633,
+          "sha256": "4b23ff9d9fe376f2b86f9cf55af3218560a4e4d692041360510fbad490c0db43"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/TextDecoder.mlmodelc/metadata.json",
+          "local_path": "model/TextDecoder.mlmodelc/metadata.json",
+          "bytes": 4753,
+          "sha256": "da9be60fd96a13938445fd589a54bf56f77474efd541027bfb79537ddf67d10c"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/TextDecoder.mlmodelc/model.mil",
+          "local_path": "model/TextDecoder.mlmodelc/model.mil",
+          "bytes": 200444,
+          "sha256": "e380edc70b68dc1e06c1ae19aaa8fd5f85a2b14242b9cc871ce5648cfb3ed3ce"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/TextDecoder.mlmodelc/model.mlmodel",
+          "local_path": "model/TextDecoder.mlmodelc/model.mlmodel",
+          "bytes": 160348,
+          "sha256": "72f1214f7c8b26e467dd8233572eaa5cbe200f30a36b918d4c289f9fc8c4f401"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/TextDecoder.mlmodelc/weights/weight.bin",
+          "local_path": "model/TextDecoder.mlmodelc/weights/weight.bin",
+          "bytes": 104121136,
+          "sha256": "4649599bd2d97f87ffc716e6da2f61a06c06ac5a9424dd23edc3d4bf66fb6221"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/config.json",
+          "local_path": "model/config.json",
+          "bytes": 1454,
+          "sha256": "ab22779256bdb966a5dc4f033cb9ac6471e0e1e2574fda258655c8ad2a5ea700"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-base.en/generation_config.json",
+          "local_path": "model/generation_config.json",
+          "bytes": 982,
+          "sha256": "ea4714d2f89ab6de18c6dead99c10fbeeb383768fa6b564d9d4d7889140d70b5"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "added_tokens.json",
+          "local_path": "tokenizer/added_tokens.json",
+          "bytes": 34604,
+          "sha256": "560be47bea388757f8d4cc185c5d82067426cbb6361e38016dd90ddc01ab203a"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "config.json",
+          "local_path": "tokenizer/config.json",
+          "bytes": 1937,
+          "sha256": "160c1df40a60d4ef5a6014d536fd845c33aabfd1f318458ac7f87cfe91ebbe76"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "generation_config.json",
+          "local_path": "tokenizer/generation_config.json",
+          "bytes": 1531,
+          "sha256": "c5750f05d94777579e00ce26ef65e5d87c108439f90e3ac519df2587b9d5d41f"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "merges.txt",
+          "local_path": "tokenizer/merges.txt",
+          "bytes": 456318,
+          "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "normalizer.json",
+          "local_path": "tokenizer/normalizer.json",
+          "bytes": 52666,
+          "sha256": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "special_tokens_map.json",
+          "local_path": "tokenizer/special_tokens_map.json",
+          "bytes": 1830,
+          "sha256": "014f8f802366ed818919550be0ad9e35907327cb9e142e8aaa102420f460bda8"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "tokenizer.json",
+          "local_path": "tokenizer/tokenizer.json",
+          "bytes": 2405679,
+          "sha256": "5eb60cec1e77aeeb6869a2bb5a8e01a84c3fe5d072d75369343021fe6f5310d0"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "tokenizer_config.json",
+          "local_path": "tokenizer/tokenizer_config.json",
+          "bytes": 805,
+          "sha256": "14f84bdf4b9ecdbd4738ddc81c17a1baedfc02bb93c6e049c951e15a1b40b70d"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "vocab.json",
+          "local_path": "tokenizer/vocab.json",
+          "bytes": 798156,
+          "sha256": "3ba3c3109ff33976c4bd966589c11ee14fcaa1f4c9e5e154c2ed7f99d80709e7"
+        }
+      ]
+    },
+    {
+      "model_id": "small.en",
+      "model_repo": "argmaxinc/whisperkit-coreml",
+      "model_revision": "0f63a7800b00dd0226abd051b906c246e1907482",
+      "model_subdirectory": "openai_whisper-small.en",
+      "tokenizer_repo": "openai/whisper-small.en",
+      "tokenizer_revision": "e8727524f962ee844a7319d92be39ac1bd25655a",
+      "whisperkit_revision": "e2adabbe7d98dc4d0ab9a5b75424ecc42a9cdbef",
+      "total_bytes": 490264894,
+      "files": [
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/AudioEncoder.mlmodelc/analytics/coremldata.bin",
+          "local_path": "model/AudioEncoder.mlmodelc/analytics/coremldata.bin",
+          "bytes": 243,
+          "sha256": "211457b92a0ced67bb8625efe39799a0030c4fc71eb87d7284ea81043caccde7"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/AudioEncoder.mlmodelc/coremldata.bin",
+          "local_path": "model/AudioEncoder.mlmodelc/coremldata.bin",
+          "bytes": 347,
+          "sha256": "d8be820f6e3406891bdd25effc0e3b4cac712064c8bcf74053d8abec7e97c585"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/AudioEncoder.mlmodelc/metadata.json",
+          "local_path": "model/AudioEncoder.mlmodelc/metadata.json",
+          "bytes": 1868,
+          "sha256": "520e147851258b231299c5a13b0b6d7b973572445706af1ca1dfc6276ff42e77"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/AudioEncoder.mlmodelc/model.mil",
+          "local_path": "model/AudioEncoder.mlmodelc/model.mil",
+          "bytes": 1636668,
+          "sha256": "760173a125b9fadb2f3fac45e1504781c081d619744bffb476eab06ae20a6972"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/AudioEncoder.mlmodelc/model.mlmodel",
+          "local_path": "model/AudioEncoder.mlmodelc/model.mlmodel",
+          "bytes": 155271,
+          "sha256": "68ca04660b8b050c68ca54c27d97c47e4133bc591422cb7009de8922d56fb8c9"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/AudioEncoder.mlmodelc/weights/weight.bin",
+          "local_path": "model/AudioEncoder.mlmodelc/weights/weight.bin",
+          "bytes": 176323456,
+          "sha256": "f92860042703b3679071e7eeb03c861e52bf0e1da38943cf7c37eb5fecfb3abe"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/MelSpectrogram.mlmodelc/analytics/coremldata.bin",
+          "local_path": "model/MelSpectrogram.mlmodelc/analytics/coremldata.bin",
+          "bytes": 243,
+          "sha256": "7f77e6457285248f99cd7aa3fd4cc2efbb17733e63e7023ac53abe1f95785d07"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/MelSpectrogram.mlmodelc/coremldata.bin",
+          "local_path": "model/MelSpectrogram.mlmodelc/coremldata.bin",
+          "bytes": 328,
+          "sha256": "dabdc5aa69f6ef4d97dc9499f5c30514e00e96b53b750b33a5a6471363c71662"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/MelSpectrogram.mlmodelc/metadata.json",
+          "local_path": "model/MelSpectrogram.mlmodelc/metadata.json",
+          "bytes": 1848,
+          "sha256": "66a60d0babfcae566910a6d699471efde002d92205a7d349e16989ca4d6729d3"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/MelSpectrogram.mlmodelc/model.mil",
+          "local_path": "model/MelSpectrogram.mlmodelc/model.mil",
+          "bytes": 10176,
+          "sha256": "b8063d8e57c113472ac7c2d248e44383568a018978a753c1884ac406b997a374"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/MelSpectrogram.mlmodelc/weights/weight.bin",
+          "local_path": "model/MelSpectrogram.mlmodelc/weights/weight.bin",
+          "bytes": 354080,
+          "sha256": "50b463279c2f0089cd82a82f6c091675c6d499515562067c47c706f59051e4a0"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/TextDecoder.mlmodelc/analytics/coremldata.bin",
+          "local_path": "model/TextDecoder.mlmodelc/analytics/coremldata.bin",
+          "bytes": 243,
+          "sha256": "63c717108d44630649d42e255ac94739c725937bf8e16ae6787e04c3a4f0ec6a"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/TextDecoder.mlmodelc/coremldata.bin",
+          "local_path": "model/TextDecoder.mlmodelc/coremldata.bin",
+          "bytes": 633,
+          "sha256": "f596a022005761b7f18e448b6c34be2b6f6a2797d11371145e4544eb25fa411d"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/TextDecoder.mlmodelc/metadata.json",
+          "local_path": "model/TextDecoder.mlmodelc/metadata.json",
+          "bytes": 4757,
+          "sha256": "dc85ec525f747176e9d6a950e468a1b4b91c49cc1e70d18fb7bc58b419b8dc37"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/TextDecoder.mlmodelc/model.mil",
+          "local_path": "model/TextDecoder.mlmodelc/model.mil",
+          "bytes": 406425,
+          "sha256": "5f5e96bb7d3f0d8e0ab86dc2a25d4b0182d727c8cf3f19502e11724370681722"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/TextDecoder.mlmodelc/model.mlmodel",
+          "local_path": "model/TextDecoder.mlmodelc/model.mlmodel",
+          "bytes": 326032,
+          "sha256": "702d2df1b6a37b49a4e21f8024c230148e3b0f7c6c4e9001deb5501b496971f2"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/TextDecoder.mlmodelc/weights/weight.bin",
+          "local_path": "model/TextDecoder.mlmodelc/weights/weight.bin",
+          "bytes": 307285808,
+          "sha256": "a71a58c723a8c379fbc0ba666d6a3d3dd85d84d34ee8665697d2edab52f2f6b1"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/config.json",
+          "local_path": "model/config.json",
+          "bytes": 1460,
+          "sha256": "5cbba95e3fda213c33957ddcd76070270e0ae55f926909f332790a1824810219"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-small.en/generation_config.json",
+          "local_path": "model/generation_config.json",
+          "bytes": 1076,
+          "sha256": "6e822c9d1d1eed9a8733b3fbdd69d2f00222afac29dbfb173864988c1707a34d"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "added_tokens.json",
+          "local_path": "tokenizer/added_tokens.json",
+          "bytes": 34604,
+          "sha256": "560be47bea388757f8d4cc185c5d82067426cbb6361e38016dd90ddc01ab203a"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "config.json",
+          "local_path": "tokenizer/config.json",
+          "bytes": 1943,
+          "sha256": "3441094addfb2a31ef62ea117e95bd6e437bbad8e93d3697fe420a4a6d3603a5"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "generation_config.json",
+          "local_path": "tokenizer/generation_config.json",
+          "bytes": 1931,
+          "sha256": "aad4e18c0fb1d063c5b38b4080cec3c4c8cdfff95e1de4797013470654a5a72a"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "merges.txt",
+          "local_path": "tokenizer/merges.txt",
+          "bytes": 456318,
+          "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "normalizer.json",
+          "local_path": "tokenizer/normalizer.json",
+          "bytes": 52666,
+          "sha256": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "special_tokens_map.json",
+          "local_path": "tokenizer/special_tokens_map.json",
+          "bytes": 1830,
+          "sha256": "014f8f802366ed818919550be0ad9e35907327cb9e142e8aaa102420f460bda8"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "tokenizer.json",
+          "local_path": "tokenizer/tokenizer.json",
+          "bytes": 2405679,
+          "sha256": "5eb60cec1e77aeeb6869a2bb5a8e01a84c3fe5d072d75369343021fe6f5310d0"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "tokenizer_config.json",
+          "local_path": "tokenizer/tokenizer_config.json",
+          "bytes": 805,
+          "sha256": "14f84bdf4b9ecdbd4738ddc81c17a1baedfc02bb93c6e049c951e15a1b40b70d"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "vocab.json",
+          "local_path": "tokenizer/vocab.json",
+          "bytes": 798156,
+          "sha256": "3ba3c3109ff33976c4bd966589c11ee14fcaa1f4c9e5e154c2ed7f99d80709e7"
+        }
+      ]
+    },
+    {
+      "model_id": "medium.en",
+      "model_repo": "argmaxinc/whisperkit-coreml",
+      "model_revision": "0f63a7800b00dd0226abd051b906c246e1907482",
+      "model_subdirectory": "openai_whisper-medium.en",
+      "tokenizer_repo": "openai/whisper-medium.en",
+      "tokenizer_revision": "2e98eb6279edf5095af0c8dedb36bdec0acd172b",
+      "whisperkit_revision": "e2adabbe7d98dc4d0ab9a5b75424ecc42a9cdbef",
+      "total_bytes": 1533428029,
+      "files": [
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/AudioEncoder.mlcomputeplan.json",
+          "local_path": "model/AudioEncoder.mlcomputeplan.json",
+          "bytes": 91482,
+          "sha256": "8f163b1d7f16d3f9647e61d015807bec163638495ea5c24f00a4b67771a6e506"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/AudioEncoder.mlmodelc/analytics/coremldata.bin",
+          "local_path": "model/AudioEncoder.mlmodelc/analytics/coremldata.bin",
+          "bytes": 243,
+          "sha256": "1ac17e8f029504f6ecb645f539e039e650428b135cbed2d4234a4e65fde271d5"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/AudioEncoder.mlmodelc/coremldata.bin",
+          "local_path": "model/AudioEncoder.mlmodelc/coremldata.bin",
+          "bytes": 347,
+          "sha256": "d875fd7e0a389117711940fc2052b29dc4ed0fd07813265a13cb041ae068f805"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/AudioEncoder.mlmodelc/metadata.json",
+          "local_path": "model/AudioEncoder.mlmodelc/metadata.json",
+          "bytes": 1799,
+          "sha256": "0ae579eda748a315d8fa9efb81c3c3de2747441d83581f1c571384148b5ac810"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/AudioEncoder.mlmodelc/model.mil",
+          "local_path": "model/AudioEncoder.mlmodelc/model.mil",
+          "bytes": 396719,
+          "sha256": "cc283d26dcb5b6e873ab17fa761fb14cb9f240e94fe8a21ae94ce6e33282fc3b"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/AudioEncoder.mlmodelc/weights/weight.bin",
+          "local_path": "model/AudioEncoder.mlmodelc/weights/weight.bin",
+          "bytes": 614460544,
+          "sha256": "a276e8de8d91f6e180d831210e626a55c8b64141b6f165d8e601f579776104d0"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/MelSpectrogram.mlcomputeplan.json",
+          "local_path": "model/MelSpectrogram.mlcomputeplan.json",
+          "bytes": 4004,
+          "sha256": "c6fd6ed4c86bc6d9bdcc4e5e9adead3415530019a9f1c9aa88a91900a1b07b14"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/MelSpectrogram.mlmodelc/analytics/coremldata.bin",
+          "local_path": "model/MelSpectrogram.mlmodelc/analytics/coremldata.bin",
+          "bytes": 243,
+          "sha256": "847173d00b238eb63f0d3dab36dc52b7a3fd1d4b31e95d4093975fada8fde2cd"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/MelSpectrogram.mlmodelc/coremldata.bin",
+          "local_path": "model/MelSpectrogram.mlmodelc/coremldata.bin",
+          "bytes": 328,
+          "sha256": "ebbb4bf9699f7d65018645e168ecedf47541eee154800f9e9766f1ac90746416"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/MelSpectrogram.mlmodelc/metadata.json",
+          "local_path": "model/MelSpectrogram.mlmodelc/metadata.json",
+          "bytes": 1878,
+          "sha256": "ae5fb57757692926faa57f89f2345c8d1efe20b73ac9df535bde195522e3b248"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/MelSpectrogram.mlmodelc/model.mil",
+          "local_path": "model/MelSpectrogram.mlmodelc/model.mil",
+          "bytes": 10132,
+          "sha256": "646b86a0fa5a89c95b0de55f696751047f18b040fbc183a19c343da8d9d8838b"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/MelSpectrogram.mlmodelc/weights/weight.bin",
+          "local_path": "model/MelSpectrogram.mlmodelc/weights/weight.bin",
+          "bytes": 354080,
+          "sha256": "801024dbc7a89c677be1f8b285de3409e35f7d1786c9c8d9d0d6842ac57a1c83"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/TextDecoder.mlcomputeplan.json",
+          "local_path": "model/TextDecoder.mlcomputeplan.json",
+          "bytes": 190823,
+          "sha256": "e98aa558a6db84f4f64a0694ef182804c7aadf4b944df6644321377a1fd40a1b"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/TextDecoder.mlmodelc/analytics/coremldata.bin",
+          "local_path": "model/TextDecoder.mlmodelc/analytics/coremldata.bin",
+          "bytes": 243,
+          "sha256": "53609641e0e398b4d00a870729f22c41949e393b360ccc90a5ca7a085844455e"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/TextDecoder.mlmodelc/coremldata.bin",
+          "local_path": "model/TextDecoder.mlmodelc/coremldata.bin",
+          "bytes": 637,
+          "sha256": "0a10136064539caacd37b877629ecd67bdd21ecad3f4ae6fa3d3a8ceba1ea5e2"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/TextDecoder.mlmodelc/metadata.json",
+          "local_path": "model/TextDecoder.mlmodelc/metadata.json",
+          "bytes": 4800,
+          "sha256": "9f7fa8164bd75f23ab293be6a633a3d8366f02c8f7e884c18db79c56fa1e5cc9"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/TextDecoder.mlmodelc/model.mil",
+          "local_path": "model/TextDecoder.mlmodelc/model.mil",
+          "bytes": 726979,
+          "sha256": "2b84e987e5245fc1de139f60dd60b9102bb154d09760a4a94121d5bcaf6caa6e"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/TextDecoder.mlmodelc/weights/weight.bin",
+          "local_path": "model/TextDecoder.mlmodelc/weights/weight.bin",
+          "bytes": 913426224,
+          "sha256": "f0135442b0d1c893637ff0405edfe5387aaa19e5ce9ea57f73cd15314404e687"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/config.json",
+          "local_path": "model/config.json",
+          "bytes": 1462,
+          "sha256": "5fa4b2586d5b59e76c83773754a893ec131cc15ff0cd08f0a216db4fbb06a313"
+        },
+        {
+          "source": "model",
+          "remote_path": "openai_whisper-medium.en/generation_config.json",
+          "local_path": "model/generation_config.json",
+          "bytes": 1112,
+          "sha256": "b99ad36f45a5e29c9da75dcfda51a402565241c009b4e1ddf08af3dde15f26f6"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "added_tokens.json",
+          "local_path": "tokenizer/added_tokens.json",
+          "bytes": 34604,
+          "sha256": "560be47bea388757f8d4cc185c5d82067426cbb6361e38016dd90ddc01ab203a"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "config.json",
+          "local_path": "tokenizer/config.json",
+          "bytes": 1945,
+          "sha256": "4601bc6340054a7573f10765e785177bab1545d9c83c4f238f7d72fc08b07add"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "generation_config.json",
+          "local_path": "tokenizer/generation_config.json",
+          "bytes": 1947,
+          "sha256": "6f73a0ac0b2388ebe86bc4430db58a6292cbe835fc50009d5d74e8bb096ef5dc"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "merges.txt",
+          "local_path": "tokenizer/merges.txt",
+          "bytes": 456318,
+          "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "normalizer.json",
+          "local_path": "tokenizer/normalizer.json",
+          "bytes": 52666,
+          "sha256": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "special_tokens_map.json",
+          "local_path": "tokenizer/special_tokens_map.json",
+          "bytes": 1830,
+          "sha256": "014f8f802366ed818919550be0ad9e35907327cb9e142e8aaa102420f460bda8"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "tokenizer.json",
+          "local_path": "tokenizer/tokenizer.json",
+          "bytes": 2405679,
+          "sha256": "5eb60cec1e77aeeb6869a2bb5a8e01a84c3fe5d072d75369343021fe6f5310d0"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "tokenizer_config.json",
+          "local_path": "tokenizer/tokenizer_config.json",
+          "bytes": 805,
+          "sha256": "14f84bdf4b9ecdbd4738ddc81c17a1baedfc02bb93c6e049c951e15a1b40b70d"
+        },
+        {
+          "source": "tokenizer",
+          "remote_path": "vocab.json",
+          "local_path": "tokenizer/vocab.json",
+          "bytes": 798156,
+          "sha256": "3ba3c3109ff33976c4bd966589c11ee14fcaa1f4c9e5e154c2ed7f99d80709e7"
+        }
+      ]
+    }
+  ]
+}
