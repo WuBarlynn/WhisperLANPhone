@@ -29,6 +29,13 @@ import WhisperLANCore
     public var reserveModel: (() throws -> String)?
     /// Languages the loaded model can actually decode, verified at load time.
     public var modelLanguages: ((String) -> Set<String>)?
+    /// Translation availability for a ready echo: ready, downloadable, unsupported or unknown.
+    public var translationState: ((String, String) -> String)?
+    @Published public private(set) var negotiatedMediaVersions: Set<Int> = [4]
+    @Published public private(set) var negotiatedFeatures: Set<String> = []
+    /// Fixture seams. Production always offers both versions and both features.
+    public var mediaVersionOffer = "4,5"
+    public var captionFeatureOffer = "origin1,commit1"
     public var transcribeStreamingAudio: StreamingTranscriber?
     public var transcribeAudio: ((RecognitionContext, [Float]) async throws -> String)?
     public var translateText: ((String, String, String) async throws -> String)?
@@ -143,7 +150,8 @@ import WhisperLANCore
         guard let pair else { throw TransportError.authenticationFailed }
         nonce = try SecureRandom.bytes(); phase = .hello; setDeadline(10)
         let m = WireMessage("auth.hello", body: ["pair_id": pair.id.text, "initiator_id": pair.localId.text,
-            "responder_id": pair.remoteId.text, "client_nonce": nonce.base64URL, "purpose": "media"])
+            "responder_id": pair.remoteId.text, "client_nonce": nonce.base64URL, "purpose": "media",
+            "media_versions": mediaVersionOffer, "caption_features": captionFeatureOffer])
         awaiting = m.messageId; try await socket.send(m)
     }
     private func receive(_ data: Data, binary: Bool, socket: WebSocketPeer) async throws {
@@ -172,6 +180,16 @@ import WhisperLANCore
             let message = try MediaMessage.decode(data)
             if case .start(let streams) = message.body {
                 guard declinedSession == nil, media == nil || media?.closed == true else { throw TransportError.busy }
+                if message.version == 5 {
+                    guard negotiatedMediaVersions.contains(5),
+                          negotiatedFeatures.isSuperset(of: ["origin1", "commit1"]) else {
+                        try await declineMedia(message.sessionID, reason: "两端未协商成功 v5 双向字幕，请升级后重新连接", socket: socket); return
+                    }
+                } else {
+                    guard negotiatedMediaVersions.contains(4) else {
+                        try await declineMedia(message.sessionID, reason: "两端没有兼容的媒体版本", socket: socket); return
+                    }
+                }
                 guard let reserveModel, let transcribeAudio, let releaseModel else {
                     try await declineMedia(message.sessionID, reason: "请先在手机加载模型", socket: socket); return
                 }
@@ -179,6 +197,11 @@ import WhisperLANCore
                 do { model = try reserveModel() }
                 catch {
                     try await declineMedia(message.sessionID, reason: "请在手机前台加载模型并结束当前操作", socket: socket); return
+                }
+                if message.version == 4, !model.hasSuffix(".en") {
+                    releaseModel()
+                    try await declineMedia(message.sessionID, reason: "旧版 Mac 仅支持英语模型，请切换为 base.en / small.en / medium.en", socket: socket)
+                    return
                 }
                 let allowed = modelLanguages?(model) ?? ["en"]
                 if let unsupported = streams.first(where: { !allowed.contains($0.recognitionLanguage) }) {
@@ -194,7 +217,8 @@ import WhisperLANCore
                     // turn an ordinary Start into a spurious translation failure.
                     captionFeed.reset(); translationCache.removeAll()
                     mediaStatistics = MediaStatistics(segmentation: segmentation, livePreview: livePreview)
-                    media = try MediaReceiver(id: message.sessionID, streams: streams, socket: socket, transcribe: transcribeAudio, streaming: transcribeStreamingAudio, release: releaseModel,
+                    media = try MediaReceiver(id: message.sessionID, streams: streams, socket: socket, version: message.version,
+                        transcribe: transcribeAudio, streaming: transcribeStreamingAudio, release: releaseModel,
                         onStatus: { [weak self] status, active in
                             guard let self, self.media?.id == message.sessionID else { return }
                             self.status = status; self.mediaActive = active
@@ -203,11 +227,23 @@ import WhisperLANCore
                             self.mediaStatistics = statistics
                         }, onCaption: { [weak self] caption, source in
                             guard let self, self.media?.id == message.sessionID else { return }
-                            self.captionFeed.record(caption, source: source)
+                            self.captionFeed.record(caption, source: source,
+                                                    originMicros: self.media?.origin(for: source))
                         })
                     media?.setThermalConstrained(thermalConstrained)
-                    try await socket.send(MediaMessage(sessionID: message.sessionID, body: .ready(model: model, language: "en", capacity: 32000)).encoded(), binary: false)
-                    mediaActive = true; status = "正在接收 Mac 音频并转录（英语）"
+                    let body: MediaMessage.Body
+                    if message.version == 5 {
+                        let ready = streams.map {
+                            ReadyStream(id: $0.id, source: $0.source, asr: $0.recognitionLanguage, target: $0.translationTarget,
+                                        translation: translationState?($0.recognitionLanguage, $0.translationTarget) ?? "unknown")
+                        }
+                        body = .readyStreams(model: model, capacity: 32000, streams: ready)
+                    } else {
+                        body = .ready(model: model, language: "en", capacity: 32000)
+                    }
+                    try await socket.send(MediaMessage(sessionID: message.sessionID, body: body, version: message.version).encoded(), binary: false)
+                    mediaActive = true
+                    status = message.version == 5 ? "正在接收 Mac 双路音频（系统 en → zh-Hans，麦克风 zh → en）" : "正在接收 Mac 音频并转录（英语）"
                 } catch {
                     if let media, media.id == message.sessionID { media.cancel() } else { releaseModel() }
                     throw error
@@ -250,6 +286,13 @@ import WhisperLANCore
             let destination = try pendingEndpoint ?? PeerEndpoint(host: pair.host, port: pair.port)
             self.pair = try store.updateEndpoint(of: pair, to: destination)
             pendingEndpoint = nil; refresh()
+            if let text = m.body["media_versions"] {
+                let values = text.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                guard !values.isEmpty, values.allSatisfy({ $0 == 4 || $0 == 5 }) else { throw TransportError.invalidMessage }
+                negotiatedMediaVersions = Set(values)
+            } else { negotiatedMediaVersions = [4] }
+            negotiatedFeatures = Set((m.body["caption_features"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+                .intersection(["origin1", "commit1"])
             phase = .authenticated; nonce = Data(); awaiting = nil; deadlineTask?.cancel(); deadlineTask = nil
             let recovered = reconnecting
             cancelReconnect()

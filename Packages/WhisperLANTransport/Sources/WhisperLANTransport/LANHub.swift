@@ -14,6 +14,9 @@ import WhisperLANCore
     @Published public private(set) var probing = false
     public private(set) var media: MediaSender?
     @Published public private(set) var translationStatus = "翻译由已连接的 iPhone 本地处理"
+    /// Capability offer used by fixtures to emulate an older Mac.
+    public var versionOffer: Set<Int> = [4, 5]
+    public var featureOffer: Set<String> = ["origin1", "commit1"]
     private var translationRequest: WireMessage?
     private var translationReply: Result<PhoneTranslation, Error>?
     public func translate(text: String, source: String, target: String, audioSource: AudioSource? = nil, captionID: UUID? = nil) async throws -> PhoneTranslation {
@@ -64,6 +67,8 @@ import WhisperLANCore
     private final class Context {
         let socket: WebSocketPeer
         var phase: Phase = .initial
+        var mediaVersions: Set<Int> = [4]
+        var captionFeatures: Set<String> = []
         var pair: TrustedPeer?
         var challenge: AuthChallenge?
         var request: WireMessage?
@@ -202,6 +207,17 @@ import WhisperLANCore
                   try m.required("purpose") == "media" else { throw TransportError.authenticationFailed }
             let challenge = try AuthChallenge(connectionId: c.socket.id, pair: pair, initiator: pair.remoteId,
                 responder: pair.localId, clientNonce: m.bytes("client_nonce"))
+            if let text = m.body["media_versions"] {
+                let offered = Self.versionSet(text)
+                guard !offered.isEmpty else { throw TransportError.invalidMessage }
+                c.mediaVersions = offered.intersection(versionOffer)
+                guard !c.mediaVersions.isEmpty else { throw TransportError.authenticationFailed }
+            } else { c.mediaVersions = [4] }
+            if let text = m.body["caption_features"] {
+                let offered = Self.featureSet(text)
+                guard !offered.isEmpty else { throw TransportError.invalidMessage }
+                c.captionFeatures = offered.intersection(featureOffer)
+            }
             c.pair = pair; c.challenge = challenge; c.phase = .challenge; c.deadline = now + 10
             try await c.socket.send(WireMessage("auth.challenge", body: ["server_nonce": challenge.serverNonce.base64URL,
                 "challenge_id": challenge.id.text, "expires_in_ms": "10000", "server_proof": try challenge.proof(role: .server).base64URL], replyTo: m.messageId))
@@ -210,8 +226,12 @@ import WhisperLANCore
                   !contexts.values.contains(where: { $0.phase == .authenticated }) else { throw TransportError.authenticationFailed }
             c.challenge = nil
             try challenge.verifyClient(m.bytes("client_proof"), on: c.socket.id)
-            c.phase = .authenticated; c.watchdog?.cancel(); connectedName = c.pair?.name; status = "手机已通过双向认证"
-            try await c.socket.send(WireMessage("auth.ok", body: ["connection_id": c.socket.id.text], replyTo: m.messageId))
+            c.phase = .authenticated; c.watchdog?.cancel(); connectedName = c.pair?.name
+            status = c.mediaVersions.contains(5) ? "手机已通过双向认证 · 支持 v5 双向字幕" : "手机已通过双向认证 · 仅 v4 英语模式"
+            var body = ["connection_id": c.socket.id.text,
+                        "media_versions": c.mediaVersions.sorted().map(String.init).joined(separator: ",")]
+            if !c.captionFeatures.isEmpty { body["caption_features"] = c.captionFeatures.sorted().joined(separator: ",") }
+            try await c.socket.send(WireMessage("auth.ok", body: body, replyTo: m.messageId))
         case "translate.result", "translate.error":
             guard c.phase == .authenticated else { throw TransportError.authenticationFailed }
             // Cancelled/old requests cannot update a newer caption or a new connection.
@@ -241,12 +261,46 @@ import WhisperLANCore
         if c.phase == .authenticated { stopProbe(); connectedName = nil; media?.fail(reason); media = nil }
         status = reason
     }
-    public func startMedia(microphone: Bool) async throws -> MediaSender {
+    public var supportsBilingual: Bool {
+        contexts.values.contains {
+            $0.phase == .authenticated && $0.mediaVersions.contains(5)
+                && $0.captionFeatures.isSuperset(of: ["origin1", "commit1"])
+        }
+    }
+    public func startMedia(microphone: Bool, bilingual: Bool = false) async throws -> MediaSender {
         guard !probing, media == nil || media?.reusable == true,
-              let socket = contexts.values.first(where: { $0.phase == .authenticated })?.socket else { throw TransportError.notReady }
-        let session = MediaSender(socket: socket, microphone: microphone); media = session
+              let context = contexts.values.first(where: { $0.phase == .authenticated }) else { throw TransportError.notReady }
+        let session: MediaSender
+        if bilingual {
+            guard context.mediaVersions.contains(5),
+                  context.captionFeatures.isSuperset(of: ["origin1", "commit1"]) else { throw TransportError.notReady }
+            let first = UInt32.random(in: 1..<(UInt32.max - 1))
+            var streams = [MediaStream(source: .system, id: first, asr: RecognitionLanguage.english,
+                                       target: RecognitionLanguage.simplifiedChinese)]
+            if microphone {
+                streams.append(MediaStream(source: .microphone, id: first + 1, asr: RecognitionLanguage.chinese,
+                                           target: RecognitionLanguage.english))
+            }
+            session = MediaSender(socket: context.socket, microphone: microphone, version: 5, streams: streams)
+        } else {
+            session = MediaSender(socket: context.socket, microphone: microphone)
+        }
+        media = session
         do { try await session.start(); return session }
-        catch { await session.cancel(reason: "手机尚未准备好，请先在手机加载模型"); throw error }
+        catch {
+            let reason = session.failure ?? "手机尚未准备好，请先在手机加载模型"
+            await session.cancel(reason: reason)
+            throw NSError(domain: "WhisperLAN", code: 1, userInfo: [NSLocalizedDescriptionKey: reason])
+        }
+    }
+    private static func versionSet(_ text: String) -> Set<Int> {
+        let values = text.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        guard !values.isEmpty, values.allSatisfy({ $0 == 4 || $0 == 5 }) else { return [] }
+        return Set(values)
+    }
+    private static func featureSet(_ text: String) -> Set<String> {
+        Set(text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+            .intersection(["origin1", "commit1"])
     }
     public func startProbe() {
         guard !probing, media == nil || media?.reusable == true, let socket = contexts.values.first(where: { $0.phase == .authenticated })?.socket else { return }

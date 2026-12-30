@@ -37,6 +37,11 @@ import WhisperLANTransport
             guard let model = self?.models.first(where: { $0.id == id }) else { return ["en"] }
             return Set(model.capabilities?.asrLanguages ?? ["en"])
         }
+        client.translationState = { [weak self] source, target in
+            guard let self, let id = self.selected, let model = self.models.first(where: { $0.id == id }) else { return "unknown" }
+            let pair = source + ">" + target
+            return model.capabilities?.translationPairs.contains(pair) == true ? "downloadable" : "unsupported"
+        }
         client.transcribeAudio = { [weak self] context, samples in
             guard let self, self.foreground, self.remoteActive else { throw CancellationError() }
             return try await self.engine.transcribe(samples: samples, language: context.language)

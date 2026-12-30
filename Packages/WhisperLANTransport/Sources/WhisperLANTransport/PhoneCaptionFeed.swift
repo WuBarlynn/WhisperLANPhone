@@ -10,6 +10,8 @@ import WhisperLANCore
         public let source: AudioSource
         public let value: MediaCaption
         public let order: UInt64
+        /// Shared Mac sample position: stream origin (µs × 16) + voiced sample.
+        public let timelinePosition: UInt64
     }
     /// One raw segment can contain several sentences, and one sentence can
     /// span several segments. Keep only the pieces covered by the original.
@@ -49,18 +51,24 @@ import WhisperLANCore
         generation = UUID(); sequence = 0; captions.removeAll(); translations.removeAll(); cachedGroups.removeAll()
         timelineRows = []
     }
-    func record(_ caption: MediaCaption, source: AudioSource) {
+    func record(_ caption: MediaCaption, source: AudioSource, originMicros: UInt64? = nil) {
         // Empty results retract earlier tokens too; retain their revision/final
         // marker so a late draft cannot resurrect text that the decoder removed.
         guard caption.text.utf8.count <= 16384 else { return }
+        let voiced = caption.voiceStartSample ?? caption.start.value
+        let position = originMicros.map { origin in
+            let base = origin > UInt64.max / 16 ? UInt64.max : origin * 16
+            return base > UInt64.max - voiced ? UInt64.max : base + voiced
+        } ?? voiced
         if let index = captions.firstIndex(where: { $0.id == caption.segmentID }) {
             guard !captions[index].value.isFinal, caption.revision > captions[index].value.revision else { return }
-            captions[index] = Caption(source: source, value: caption, order: captions[index].order)
+            captions[index] = Caption(source: source, value: caption, order: captions[index].order,
+                                      timelinePosition: captions[index].timelinePosition)
             rebuildTimeline(refreshGroups: true)
             return
         }
         sequence += 1
-        captions.append(Caption(source: source, value: caption, order: sequence))
+        captions.append(Caption(source: source, value: caption, order: sequence, timelinePosition: position))
         if captions.count > 40 { captions.removeFirst(captions.count - 40) }
         rebuildTimeline(refreshGroups: true)
     }
@@ -144,7 +152,7 @@ import WhisperLANCore
             sequence += 1
             translations.append(Translation(id: previous?.id ?? UUID(), value: value, audioSource: audioSource, captionID: captionID,
                 pieceIndex: index, association: owners[index],
-                timelinePosition: previous?.timelinePosition ?? captions.map { $0.value.start.value }.max() ?? 0,
+                timelinePosition: previous?.timelinePosition ?? captions.map(\.timelinePosition).max() ?? 0,
                 updatedOrder: sequence, order: previous?.order ?? sequence))
         }
         if translations.count > 24 { translations.removeFirst(translations.count - 24) }
@@ -185,7 +193,7 @@ import WhisperLANCore
     }
     private func groups(for source: AudioSource) -> [Group] {
         let originals = captions.filter { $0.source == source }.sorted {
-            $0.value.start.value == $1.value.start.value ? $0.order < $1.order : $0.value.start.value < $1.value.start.value
+            $0.timelinePosition == $1.timelinePosition ? $0.order < $1.order : $0.timelinePosition < $1.timelinePosition
         }
         var result: [Group] = []
         for caption in originals {
@@ -200,7 +208,7 @@ import WhisperLANCore
                 } else {
                     let digest = Array(SHA256.hash(data: Data("\(caption.id.uuidString):\(index)".utf8)))
                     let id = index == 0 ? caption.id : UUID(uuid: (digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7], digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
-                    result.append(Group(id: id, source: source, start: caption.value.start.value, order: caption.order * 128 + UInt64(index),
+                    result.append(Group(id: id, source: source, start: caption.timelinePosition, order: caption.order * 128 + UInt64(index),
                         text: piece.text, terminated: piece.terminated, final: caption.value.isFinal, pieces: [(pieceID, 0..<piece.text.utf8.count)]))
                 }
             }
