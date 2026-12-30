@@ -25,11 +25,13 @@ private final class SerialWhisper: @unchecked Sendable {
         let result = try await kit.transcribe(audioArray: audio, decodeOptions: options, callback: { update in
                 let text = update.text.replacingOccurrences(of: "<\\|[^>]*\\|>", with: "", options: .regularExpression)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                progress?(ChineseTextNormalizer.normalized(text, language: language))
+                let normalized = ChineseTextNormalizer.normalized(text, language: language)
+                progress?(WhisperHallucinationFilter.clean(normalized, language: language) ?? "")
                 return nil
             })
             .map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        return ChineseTextNormalizer.normalized(result, language: language)
+        let normalized = ChineseTextNormalizer.normalized(result, language: language)
+        return WhisperHallucinationFilter.clean(normalized, language: language) ?? ""
     }
     /// Proves the loaded tokenizer really carries each requested prompt token.
     /// A directory name or a catalog flag cannot substitute for this check.

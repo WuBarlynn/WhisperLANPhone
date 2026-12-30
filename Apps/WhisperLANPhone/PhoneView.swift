@@ -108,8 +108,8 @@ private struct ConversationTimeline: View {
                             }.frame(maxWidth: .infinity).padding(.top, 80)
                         }
                         ForEach(rows) { row in
-                            ConversationBubble(row: row)
-                                .frame(maxWidth: min(680, max(0, geometry.size.width - 32) * (typeSize.isAccessibilitySize ? 0.98 : 0.92)))
+                            ConversationBubble(row: row,
+                                maxWidth: min(680, max(0, geometry.size.width - 48) * (typeSize.isAccessibilitySize ? 0.9 : 0.78)))
                                 .frame(maxWidth: .infinity, alignment: row.source == .system ? .leading : .trailing)
                                 .id(row.id)
                         }
@@ -148,6 +148,7 @@ private struct ConversationTimeline: View {
 
 private struct ConversationBubble: View {
     let row: PhoneCaptionFeed.Row
+    let maxWidth: CGFloat
     private var microphone: Bool { row.source == .microphone }
     private var shape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: microphone ? 20 : 6,
@@ -169,6 +170,9 @@ private struct ConversationBubble: View {
             Text(row.original.isEmpty ? "暂未识别到文字" : row.original)
                 .font(.body).lineSpacing(3)
                 .foregroundStyle(row.original.isEmpty ? .secondary : .primary)
+                .multilineTextAlignment(.leading)
+                .lineLimit(nil)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             if !row.translations.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -178,8 +182,13 @@ private struct ConversationBubble: View {
                     ForEach(Array(row.translations.enumerated()), id: \.offset) { _, translation in
                         if translation.original != row.original {
                             Text(translation.original).font(.caption).foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading).lineLimit(nil)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Text(translation.translated).font(.body.weight(.medium)).lineSpacing(3)
+                            .multilineTextAlignment(.leading).lineLimit(nil)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -188,7 +197,7 @@ private struct ConversationBubble: View {
         }
         .textSelection(.enabled)
         .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: maxWidth, alignment: .leading)
         .background {
             shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
             if microphone { shape.fill(Color.accentColor.opacity(0.06)) }
