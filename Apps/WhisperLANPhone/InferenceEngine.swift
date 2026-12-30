@@ -22,13 +22,14 @@ private final class SerialWhisper: @unchecked Sendable {
         let options = DecodingOptions(verbose: false, task: .transcribe, language: language,
             temperatureFallbackCount: 0, detectLanguage: false, skipSpecialTokens: true,
             withoutTimestamps: true, wordTimestamps: false, concurrentWorkerCount: 1)
-        return try await kit.transcribe(audioArray: audio, decodeOptions: options, callback: { update in
+        let result = try await kit.transcribe(audioArray: audio, decodeOptions: options, callback: { update in
                 let text = update.text.replacingOccurrences(of: "<\\|[^>]*\\|>", with: "", options: .regularExpression)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                progress?(text)
+                progress?(ChineseTextNormalizer.normalized(text, language: language))
                 return nil
             })
             .map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        return ChineseTextNormalizer.normalized(result, language: language)
     }
     /// Proves the loaded tokenizer really carries each requested prompt token.
     /// A directory name or a catalog flag cannot substitute for this check.
