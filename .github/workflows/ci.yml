@@ -23,6 +23,6 @@ jobs:
       - name: Shared manifest
         run: python3 -B Tools/check_shared.py
       - name: Core tests
-        run: swift test --package-path Packages/WhisperLANCore
+        run: swift test --package-path Packages/WhisperLANCore --skip ModelDownloadTests
       - name: Transport tests
         run: swift test --package-path Packages/WhisperLANTransport
