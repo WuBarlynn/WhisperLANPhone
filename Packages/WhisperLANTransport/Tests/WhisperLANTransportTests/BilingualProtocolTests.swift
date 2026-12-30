@@ -178,6 +178,187 @@ final class BilingualProtocolTests: XCTestCase {
         }
     }
 
+    private func spans(for caption: MediaCaption) throws -> ([TranslationSpan], [String]) {
+        let pieces = CaptionPunctuation.split(caption.text)
+        let revision = caption.revision
+        let text = caption.text
+        var cursor = text.startIndex
+        var spans: [TranslationSpan] = []
+        for piece in pieces {
+            guard let range = text.range(of: piece.text, range: cursor..<text.endIndex) else {
+                throw TransportError.invalidMessage
+            }
+            let start = text.utf8.distance(from: text.startIndex, to: range.lowerBound)
+            let end = start + piece.text.utf8.count
+            spans.append(TranslationSpan(segmentID: caption.segmentID, segmentRevision: revision,
+                pieceStart: start, pieceEnd: end, bubbleStart: start, bubbleEnd: end))
+            cursor = range.upperBound
+        }
+        return (spans, pieces.map(\.text))
+    }
+
+    @MainActor
+    func testBilingualTranslationWaitsForCommitAndBindsEverySpanOnce() async throws {
+        let serverStore = IdentityStore(service: "local.whisperlan.test.commitserver." + UUID().uuidString)
+        let phoneStore = IdentityStore(service: "local.whisperlan.test.commitphone." + UUID().uuidString)
+        defer { serverStore.removeTestIdentity(); phoneStore.removeTestIdentity() }
+        let hub = LANHub(store: serverStore), phone = LANClient(store: phoneStore)
+        defer { phone.disconnect(); hub.stop() }
+        phone.reserveModel = { "base" }; phone.releaseModel = {}
+        phone.modelLanguages = { _ in ["en", "zh"] }
+        phone.transcribeAudio = { _, _ in "Hello world. Hello world." }
+        var translateCalls = 0
+        phone.translateText = { text, _, _ in translateCalls += 1; return "译文\(translateCalls)" }
+        hub.start(host: "127.0.0.1", port: 0); try await until { hub.running }
+        hub.beginPairing(); phone.pair(using: hub.pairingText, name: "Commit fixture")
+        try await until { hub.pendingName != nil }; await hub.approve(); try await until { phone.connected }
+        let media = try await hub.startMedia(microphone: false, bilingual: true)
+        try await media.noteCaptureStart(source: .system, hostTimeUS: MonotonicClock.nowMicroseconds())
+        try await media.ingest(Array(repeating: 0.1, count: 1600), source: .system)
+        try await media.end(source: .system); try await media.waitForFinish()
+        let caption = try XCTUnwrap(phone.captionFeed.captions.first)
+        XCTAssertEqual(caption.value.text, "Hello world. Hello world.")
+        let (translationSpans, pieces) = try spans(for: caption.value)
+        XCTAssertEqual(translationSpans.count, 2)
+
+        let request = BilingualTranslationRequest(text: caption.value.text, source: "en", target: "zh-Hans",
+            audioSource: .system, captionID: caption.id, mediaSessionID: media.id, streamID: media.streams[0].id,
+            bubbleRevision: caption.value.revision, policyEpoch: 1, spans: translationSpans,
+            batchID: "batch-1", scope: .live)
+        let receipt = try await hub.translateBilingual(request)
+        XCTAssertEqual(receipt.translation.original, caption.value.text)
+        XCTAssertTrue(phone.captionFeed.timeline().allSatisfy { $0.translations.isEmpty },
+                      "A live result must stay off the phone until translate.commit")
+
+        let firstConfirmation = await hub.confirmBilingual(receipt)
+        XCTAssertTrue(firstConfirmation)
+        let rows = phone.captionFeed.timeline()
+        XCTAssertEqual(rows.map(\.original), pieces)
+        XCTAssertEqual(rows.map { $0.translations.count }, [1, 1])
+        XCTAssertEqual(translateCalls, 1, "Identical text may reuse the compute cache, but each slot binds once")
+
+        // A duplicate confirmation only acknowledges the same committed batch.
+        let duplicateConfirmation = await hub.confirmBilingual(receipt)
+        XCTAssertTrue(duplicateConfirmation)
+        XCTAssertEqual(phone.captionFeed.timeline().map { $0.translations.count }, [1, 1])
+
+        let discarded = BilingualTranslationRequest(text: caption.value.text, source: "en", target: "zh-Hans",
+            audioSource: .system, captionID: caption.id, mediaSessionID: media.id, streamID: media.streams[0].id,
+            bubbleRevision: caption.value.revision, policyEpoch: 2, spans: translationSpans,
+            batchID: "batch-2", scope: .live)
+        let discardReceipt = try await hub.translateBilingual(discarded)
+        await hub.discardBilingual(discardReceipt)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(phone.captionFeed.timeline().map { $0.translations.count }, [1, 1])
+
+        let history = BilingualTranslationRequest(text: "Hello world.", source: "en", target: "zh-Hans",
+            audioSource: .system, captionID: caption.id, mediaSessionID: nil, streamID: 0,
+            bubbleRevision: 1, policyEpoch: 3, spans: [], batchID: "history-1", scope: .history)
+        let historyResult = try await hub.translateBilingual(history)
+        XCTAssertEqual(historyResult.translation.original, "Hello world.")
+        XCTAssertEqual(phone.captionFeed.timeline().map { $0.translations.count }, [1, 1],
+                       "History repair never writes the phone timeline")
+    }
+
+    @MainActor
+    func testBilingualTranslationRejectsStaleRevisionAtCommit() async throws {
+        let serverStore = IdentityStore(service: "local.whisperlan.test.staleserver." + UUID().uuidString)
+        let phoneStore = IdentityStore(service: "local.whisperlan.test.stalephone." + UUID().uuidString)
+        defer { serverStore.removeTestIdentity(); phoneStore.removeTestIdentity() }
+        let hub = LANHub(store: serverStore), phone = LANClient(store: phoneStore)
+        defer { phone.disconnect(); hub.stop() }
+        phone.reserveModel = { "base" }; phone.releaseModel = {}
+        phone.modelLanguages = { _ in ["en", "zh"] }
+        phone.transcribeAudio = { _, _ in "Draft words" }
+        phone.translateText = { _, _, _ in "草稿译文" }
+        hub.start(host: "127.0.0.1", port: 0); try await until { hub.running }
+        hub.beginPairing(); phone.pair(using: hub.pairingText, name: "Stale fixture")
+        try await until { hub.pendingName != nil }; await hub.approve(); try await until { phone.connected }
+        let media = try await hub.startMedia(microphone: false, bilingual: true)
+        try await media.noteCaptureStart(source: .system, hostTimeUS: MonotonicClock.nowMicroseconds())
+        let segment = UUID()
+        phone.captionFeed.record(.init(streamID: media.streams[0].id, segmentID: segment, start: 0, end: 1600,
+            text: "Draft words", revision: 1, isFinal: false), source: .system)
+        let draft = try XCTUnwrap(phone.captionFeed.captions.first)
+        let (translationSpans, _) = try spans(for: draft.value)
+        let request = BilingualTranslationRequest(text: draft.value.text, source: "en", target: "zh-Hans",
+            audioSource: .system, captionID: draft.id, mediaSessionID: media.id, streamID: media.streams[0].id,
+            bubbleRevision: 1, policyEpoch: 1, spans: translationSpans, batchID: "stale-1", scope: .live)
+        let receipt = try await hub.translateBilingual(request)
+        // The revised text arrived before the confirmation: the old batch must not bind.
+        phone.captionFeed.record(.init(streamID: media.streams[0].id, segmentID: segment, start: 0, end: 1600,
+            text: "Final words", revision: 2, isFinal: false), source: .system)
+        let staleConfirmation = await hub.confirmBilingual(receipt)
+        XCTAssertFalse(staleConfirmation)
+        XCTAssertTrue(phone.captionFeed.timeline().allSatisfy { $0.translations.isEmpty })
+        XCTAssertEqual(phone.captionFeed.timeline().map(\.original), ["Final words"])
+    }
+
+    @MainActor
+    func testOversizedTranslatedValueIsRejectedBeforePhoneDisplay() async throws {
+        let serverStore = IdentityStore(service: "local.whisperlan.test.largeserver." + UUID().uuidString)
+        let phoneStore = IdentityStore(service: "local.whisperlan.test.largephone." + UUID().uuidString)
+        defer { serverStore.removeTestIdentity(); phoneStore.removeTestIdentity() }
+        let hub = LANHub(store: serverStore), phone = LANClient(store: phoneStore)
+        defer { phone.disconnect(); hub.stop() }
+        phone.reserveModel = { "base" }; phone.releaseModel = {}
+        phone.modelLanguages = { _ in ["en", "zh"] }
+        phone.transcribeAudio = { _, _ in "A sentence." }
+        phone.translateText = { _, _, _ in String(repeating: "x", count: 4097) }
+        hub.start(host: "127.0.0.1", port: 0); try await until { hub.running }
+        hub.beginPairing(); phone.pair(using: hub.pairingText, name: "Large fixture")
+        try await until { hub.pendingName != nil }; await hub.approve(); try await until { phone.connected }
+        let media = try await hub.startMedia(microphone: false, bilingual: true)
+        try await media.noteCaptureStart(source: .system, hostTimeUS: MonotonicClock.nowMicroseconds())
+        try await media.ingest(Array(repeating: 0.1, count: 1600), source: .system)
+        try await media.end(source: .system); try await media.waitForFinish()
+        let caption = try XCTUnwrap(phone.captionFeed.captions.first)
+        let (translationSpans, _) = try spans(for: caption.value)
+        let request = BilingualTranslationRequest(text: caption.value.text, source: "en", target: "zh-Hans",
+            audioSource: .system, captionID: caption.id, mediaSessionID: media.id, streamID: media.streams[0].id,
+            bubbleRevision: caption.value.revision, policyEpoch: 1, spans: translationSpans,
+            batchID: "large-1", scope: .live)
+        do {
+            _ = try await hub.translateBilingual(request)
+            XCTFail("A 4,097-byte value must not be accepted")
+        } catch let error as BilingualTranslationError {
+            XCTAssertEqual(error, .rejected("too_large"))
+        }
+        XCTAssertTrue(phone.captionFeed.timeline().allSatisfy { $0.translations.isEmpty })
+    }
+
+    @MainActor
+    func testPendingBatchDoesNotBindAfterANewMediaSession() async throws {
+        let serverStore = IdentityStore(service: "local.whisperlan.test.switchserver." + UUID().uuidString)
+        let phoneStore = IdentityStore(service: "local.whisperlan.test.switchphone." + UUID().uuidString)
+        defer { serverStore.removeTestIdentity(); phoneStore.removeTestIdentity() }
+        let hub = LANHub(store: serverStore), phone = LANClient(store: phoneStore)
+        defer { phone.disconnect(); hub.stop() }
+        phone.reserveModel = { "base" }; phone.releaseModel = {}
+        phone.modelLanguages = { _ in ["en", "zh"] }
+        phone.transcribeAudio = { _, _ in "First session words." }
+        phone.translateText = { _, _, _ in "第一段译文" }
+        hub.start(host: "127.0.0.1", port: 0); try await until { hub.running }
+        hub.beginPairing(); phone.pair(using: hub.pairingText, name: "Switch fixture")
+        try await until { hub.pendingName != nil }; await hub.approve(); try await until { phone.connected }
+        let first = try await hub.startMedia(microphone: false, bilingual: true)
+        try await first.noteCaptureStart(source: .system, hostTimeUS: MonotonicClock.nowMicroseconds())
+        try await first.ingest(Array(repeating: 0.1, count: 1600), source: .system)
+        try await first.end(source: .system); try await first.waitForFinish()
+        let caption = try XCTUnwrap(phone.captionFeed.captions.first)
+        let (translationSpans, _) = try spans(for: caption.value)
+        let receipt = try await hub.translateBilingual(BilingualTranslationRequest(text: caption.value.text,
+            source: "en", target: "zh-Hans", audioSource: .system, captionID: caption.id,
+            mediaSessionID: first.id, streamID: first.streams[0].id, bubbleRevision: caption.value.revision,
+            policyEpoch: 1, spans: translationSpans, batchID: "switch-1", scope: .live))
+        phone.transcribeAudio = { _, _ in "Second session words." }
+        let second = try await hub.startMedia(microphone: false, bilingual: true)
+        XCTAssertNotEqual(first.id, second.id)
+        let confirmed = await hub.confirmBilingual(receipt)
+        XCTAssertFalse(confirmed, "A result from a retired media session must not be acknowledged")
+        XCTAssertTrue(phone.captionFeed.timeline().allSatisfy { $0.translations.isEmpty })
+    }
+
     @MainActor
     func testTailFrameAndInterleavedAcksAreReceived() async throws {
         let serverStore = IdentityStore(service: "local.whisperlan.test.tailserver." + UUID().uuidString)

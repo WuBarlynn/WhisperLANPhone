@@ -64,7 +64,8 @@ public struct WireMessage: Codable, Sendable {
         guard data.count <= 65536 else { throw TransportError.invalidMessage }
         let message = try JSONDecoder().decode(Self.self, from: data)
         let types: Set<String> = ["pair.request", "pair.accepted", "pair.confirm", "pair.confirmed", "auth.hello", "auth.challenge",
-            "translate.request", "translate.result", "translate.error", "auth.proof", "auth.ok", "health", "probe.start", "probe.ready", "probe.ack", "probe.stop", "error"]
+            "translate.request", "translate.result", "translate.error", "translate.commit", "translate.committed", "translate.discard",
+            "auth.proof", "auth.ok", "health", "probe.start", "probe.ready", "probe.ack", "probe.stop", "error"]
         guard message.v == 1, message.sessionId == nil, types.contains(message.type), message.body.count <= 16,
               message.body.allSatisfy({ $0.key.utf8.count <= 64 && $0.value.utf8.count <= 4096 }) else {
             throw TransportError.invalidMessage

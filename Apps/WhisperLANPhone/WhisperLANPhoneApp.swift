@@ -17,6 +17,13 @@ import WhisperLANTransport
             PhoneView(controller: controller, client: client, translator: translator, segmentSeconds: $segmentSeconds, livePreview: $livePreview)
                 .onAppear {
                     applySegmentation(); controller.bind(client); applyThermalState()
+                    client.translationState = { source, target in
+                        switch translator.pairStates[PhoneTranslator.key(source, target)] {
+                        case .ready: return "ready"
+                        case .failed: return "unsupported"
+                        default: return "downloadable"
+                        }
+                    }
                     client.automaticReconnectEnabled = automaticReconnect
                     client.translateText = { text, source, target in try await translator.translate(text, source: source, target: target) }
 #if DEBUG
