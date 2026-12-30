@@ -1,0 +1,134 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: macos-26
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Verify shared manifest
+        run: python3 -B Tools/check_shared.py
+
+      - name: Core package tests
+        run: swift test --package-path Packages/WhisperLANCore
+
+      - name: Transport package tests
+        run: swift test --package-path Packages/WhisperLANTransport
+
+      - name: Generate Xcode project
+        run: python3 -B Tools/generate_project.py
+
+      - name: Resolve SwiftPM dependencies
+        run: |
+          xcodebuild \
+            -project WhisperLANPhone.xcodeproj \
+            -scheme WhisperLANPhone \
+            -resolvePackageDependencies
+
+      - name: Build and package unsigned IPA
+        run: python3 -B Tools/build_unsigned_ipa.py
+
+      - name: Verify IPA
+        run: |
+          set -euo pipefail
+          IPA="$(ls dist/*.ipa | head -n 1)"
+          echo "IPA: $IPA"
+          (cd dist && shasum -a 256 -c "$(basename "$IPA").sha256")
+          unzip -l "$IPA" | head -n 20
+          if unzip -l "$IPA" | grep -qE '_CodeSignature/|embedded.mobileprovision|\.mlmodelc/'; then
+            echo "Signing material or model weights found in IPA" >&2
+            exit 1
+          fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WhisperLANPhone-unsigned-ipa
+          path: |
+            dist/*.ipa
+            dist/*.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout version metadata
+        uses: actions/checkout@v4
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: WhisperLANPhone-unsigned-ipa
+          path: dist
+
+      - name: Resolve release identity
+        id: meta
+        run: |
+          VERSION="$(python3 -c "import json; print(json.load(open('Version.json'))['preview_version'])")"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "title=WhisperLANPhone ${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v${VERSION}-main.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "title=WhisperLANPhone v${VERSION} · main build ${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          TITLE: ${{ steps.meta.outputs.title }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<'EOF'
+          ## WhisperLANPhone unsigned IPA
+
+          - Unsigned device IPA for sideloading with your own Apple ID
+            (AltStore, Sideloadly, TrollStore, or Xcode).
+          - Minimum iOS 18, arm64. No model weights or signing material included.
+          - Requires Mac WhisperCaption 0.6.0 for v5 bilingual captions;
+            v4 English compatibility is preserved.
+          - Automated package tests and IPA packaging checks passed in this workflow.
+
+          **Verification**: compare the SHA-256 file with the downloaded IPA.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --draft=false
+          else
+            if [ "$PRERELEASE" = "true" ]; then
+              gh release create "$TAG" dist/* --title "$TITLE" --notes-file release-notes.md --prerelease
+            else
+              gh release create "$TAG" dist/* --title "$TITLE" --notes-file release-notes.md
+            fi
+          fi
