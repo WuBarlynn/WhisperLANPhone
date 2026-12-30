@@ -295,6 +295,31 @@ final class BilingualProtocolTests: XCTestCase {
     }
 
     @MainActor
+    func testSystemOnlyBilingualCreatesNoMicrophoneStreamOrCaption() async throws {
+        let serverStore = IdentityStore(service: "local.whisperlan.test.sysonlyserver." + UUID().uuidString)
+        let phoneStore = IdentityStore(service: "local.whisperlan.test.sysonlyphone." + UUID().uuidString)
+        defer { serverStore.removeTestIdentity(); phoneStore.removeTestIdentity() }
+        let hub = LANHub(store: serverStore), phone = LANClient(store: phoneStore)
+        defer { phone.disconnect(); hub.stop() }
+        phone.reserveModel = { "base" }; phone.releaseModel = {}
+        phone.modelLanguages = { _ in ["en", "zh"] }
+        var contexts: [RecognitionContext] = []
+        phone.transcribeAudio = { context, _ in contexts.append(context); return "System only." }
+        hub.start(host: "127.0.0.1", port: 0); try await until { hub.running }
+        hub.beginPairing(); phone.pair(using: hub.pairingText, name: "System only")
+        try await until { hub.pendingName != nil }; await hub.approve(); try await until { phone.connected }
+        let media = try await hub.startMedia(microphone: false, bilingual: true)
+        XCTAssertEqual(media.streams.map(\.source), [.system])
+        XCTAssertEqual(media.readyStreams?.count, 1)
+        try await media.noteCaptureStart(source: .system, hostTimeUS: MonotonicClock.nowMicroseconds())
+        try await media.ingest(Array(repeating: 0.1, count: 1600), source: .system)
+        try await media.end(source: .system); try await media.waitForFinish()
+        XCTAssertEqual(contexts.map(\.source), [.system])
+        XCTAssertTrue(phone.captionFeed.captions.allSatisfy { $0.source == .system })
+        XCTAssertNil(phone.captionFeed.latest(.microphone))
+    }
+
+    @MainActor
     func testOversizedTranslatedValueIsRejectedBeforePhoneDisplay() async throws {
         let serverStore = IdentityStore(service: "local.whisperlan.test.largeserver." + UUID().uuidString)
         let phoneStore = IdentityStore(service: "local.whisperlan.test.largephone." + UUID().uuidString)
