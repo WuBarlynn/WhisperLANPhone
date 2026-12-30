@@ -10,6 +10,8 @@ import WhisperLANCore
         public let source: AudioSource
         public let value: MediaCaption
         public let order: UInt64
+        /// Shared Mac sample position: stream origin (µs × 16) + voiced sample.
+        public let timelinePosition: UInt64
     }
     /// One raw segment can contain several sentences, and one sentence can
     /// span several segments. Keep only the pieces covered by the original.
@@ -43,24 +45,34 @@ import WhisperLANCore
     @Published public private(set) var timelineRows: [Row] = []
     private var cachedGroups: [Group] = []
     private var sequence: UInt64 = 0
+    /// v5 absolute positions include the stream anchor; the timeline shows time
+    /// since the first v5 caption instead of a huge boot-relative value.
+    private var baseline: UInt64?
     public init() {}
     public func latest(_ source: AudioSource) -> Caption? { captions.last { $0.source == source } }
     public func reset() {
         generation = UUID(); sequence = 0; captions.removeAll(); translations.removeAll(); cachedGroups.removeAll()
-        timelineRows = []
+        baseline = nil; timelineRows = []
     }
-    func record(_ caption: MediaCaption, source: AudioSource) {
+    func record(_ caption: MediaCaption, source: AudioSource, originMicros: UInt64? = nil) {
         // Empty results retract earlier tokens too; retain their revision/final
         // marker so a late draft cannot resurrect text that the decoder removed.
         guard caption.text.utf8.count <= 16384 else { return }
+        let voiced = caption.voiceStartSample ?? caption.start.value
+        let position = originMicros.map { origin in
+            let base = origin > UInt64.max / 16 ? UInt64.max : origin * 16
+            return base > UInt64.max - voiced ? UInt64.max : base + voiced
+        } ?? voiced
+        if originMicros != nil, baseline == nil { baseline = position }
         if let index = captions.firstIndex(where: { $0.id == caption.segmentID }) {
             guard !captions[index].value.isFinal, caption.revision > captions[index].value.revision else { return }
-            captions[index] = Caption(source: source, value: caption, order: captions[index].order)
+            captions[index] = Caption(source: source, value: caption, order: captions[index].order,
+                                      timelinePosition: captions[index].timelinePosition)
             rebuildTimeline(refreshGroups: true)
             return
         }
         sequence += 1
-        captions.append(Caption(source: source, value: caption, order: sequence))
+        captions.append(Caption(source: source, value: caption, order: sequence, timelinePosition: position))
         if captions.count > 40 { captions.removeFirst(captions.count - 40) }
         rebuildTimeline(refreshGroups: true)
     }
@@ -126,6 +138,41 @@ import WhisperLANCore
         }
     }
 
+    /// v5 explicit spans: bind each verified request slot to the segment revision
+    /// and byte range it was built from. Any missing caption, revision mismatch or
+    /// range that cannot be decoded exactly rejects the whole batch.
+    func associations(for values: [PhoneTranslation], spans: [TranslationSpan], audioSource: AudioSource) -> [Association]? {
+        guard values.count == spans.count else { return nil }
+        let groups = cachedGroups.filter { $0.source == audioSource }
+        var result: [Association] = []
+        for (value, span) in zip(values, spans) {
+            guard let caption = captions.first(where: { $0.id == span.segmentID }),
+                  caption.value.revision == span.segmentRevision,
+                  let group = groups.first(where: { candidate in
+                      candidate.pieces.contains { $0.id.segment == span.segmentID && $0.segmentBytes.overlaps(span.pieceStart..<span.pieceEnd) }
+                  }) else { return nil }
+            let ids = group.pieces.filter {
+                $0.id.segment == span.segmentID && $0.segmentBytes.overlaps(span.pieceStart..<span.pieceEnd)
+            }.map(\.id)
+            guard !ids.isEmpty else { return nil }
+            let segmentBytes = Array(caption.value.text.utf8)
+            guard span.bubbleEnd <= segmentBytes.count,
+                  span.pieceEnd <= segmentBytes.count,
+                  let text = String(bytes: segmentBytes[span.pieceStart..<span.pieceEnd], encoding: .utf8),
+                  text == value.original else { return nil }
+            result.append(.bound(audioSource, ids))
+        }
+        return result
+    }
+    /// Replaces the phone timeline only after the Mac confirms this exact batch.
+    @discardableResult
+    func record(_ values: [PhoneTranslation], generation: UUID, audioSource: AudioSource, captionID: UUID,
+                spans: [TranslationSpan]) -> Bool {
+        guard !values.isEmpty, values.count <= 32, generation == self.generation,
+              let owners = associations(for: values, spans: spans, audioSource: audioSource) else { return false }
+        record(values, generation: generation, audioSource: audioSource, captionID: captionID, associations: owners)
+        return generation == self.generation
+    }
     /// Replace every sentence of this Mac bubble as one revision, not an append.
     func record(_ values: [PhoneTranslation], generation: UUID, audioSource: AudioSource?, captionID: UUID?, associations snapshot: [Association]? = nil) {
         guard generation == self.generation, !values.isEmpty, values.count <= 32,
@@ -144,7 +191,7 @@ import WhisperLANCore
             sequence += 1
             translations.append(Translation(id: previous?.id ?? UUID(), value: value, audioSource: audioSource, captionID: captionID,
                 pieceIndex: index, association: owners[index],
-                timelinePosition: previous?.timelinePosition ?? captions.map { $0.value.start.value }.max() ?? 0,
+                timelinePosition: previous?.timelinePosition ?? captions.map(\.timelinePosition).max() ?? 0,
                 updatedOrder: sequence, order: previous?.order ?? sequence))
         }
         if translations.count > 24 { translations.removeFirst(translations.count - 24) }
@@ -172,7 +219,7 @@ import WhisperLANCore
         var text: String
         var terminated: Bool
         var final: Bool
-        var pieces: [(id: PieceID, bytes: Range<Int>)]
+        var pieces: [(id: PieceID, bytes: Range<Int>, segmentBytes: Range<Int>)]
 
         func coverage(of original: String) -> [PieceID]? {
             guard let range = text.range(of: original),
@@ -185,23 +232,30 @@ import WhisperLANCore
     }
     private func groups(for source: AudioSource) -> [Group] {
         let originals = captions.filter { $0.source == source }.sorted {
-            $0.value.start.value == $1.value.start.value ? $0.order < $1.order : $0.value.start.value < $1.value.start.value
+            $0.timelinePosition == $1.timelinePosition ? $0.order < $1.order : $0.timelinePosition < $1.timelinePosition
         }
         var result: [Group] = []
         for caption in originals {
+            var cursor = caption.value.text.startIndex
             for (index, piece) in CaptionPunctuation.split(caption.value.text).enumerated() {
                 let pieceID = PieceID(segment: caption.id, index: index)
+                let match = caption.value.text.range(of: piece.text, range: cursor..<caption.value.text.endIndex)
+                if let match { cursor = match.upperBound }
+                let segmentStart = match.map { caption.value.text.utf8.distance(from: caption.value.text.startIndex, to: $0.lowerBound) } ?? 0
+                let segmentBytes = segmentStart..<(segmentStart + piece.text.utf8.count)
                 if let last = result.indices.last, !result[last].terminated {
                     result[last].text = CaptionPunctuation.join(result[last].text, piece.text)
                     result[last].terminated = piece.terminated
                     result[last].final = result[last].final && caption.value.isFinal
                     let end = result[last].text.utf8.count
-                    result[last].pieces.append((pieceID, (end - piece.text.utf8.count)..<end))
+                    result[last].pieces.append((pieceID, (end - piece.text.utf8.count)..<end, segmentBytes))
                 } else {
                     let digest = Array(SHA256.hash(data: Data("\(caption.id.uuidString):\(index)".utf8)))
                     let id = index == 0 ? caption.id : UUID(uuid: (digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7], digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
-                    result.append(Group(id: id, source: source, start: caption.value.start.value, order: caption.order * 128 + UInt64(index),
-                        text: piece.text, terminated: piece.terminated, final: caption.value.isFinal, pieces: [(pieceID, 0..<piece.text.utf8.count)]))
+                    let relative = baseline.map { caption.timelinePosition >= $0 ? caption.timelinePosition - $0 : 0 } ?? caption.timelinePosition
+                    result.append(Group(id: id, source: source, start: relative, order: caption.order * 128 + UInt64(index),
+                        text: piece.text, terminated: piece.terminated, final: caption.value.isFinal,
+                        pieces: [(pieceID, 0..<piece.text.utf8.count, segmentBytes)]))
                 }
             }
         }

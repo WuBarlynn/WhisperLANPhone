@@ -33,13 +33,22 @@ import WhisperLANTransport
             self.remoteActive = true; self.status = "正在转录 Mac 的系统声音和已启用的麦克风（英语）"
             return selected
         }
-        client.transcribeAudio = { [weak self] samples in
-            guard let self, self.foreground, self.remoteActive else { throw CancellationError() }
-            return try await self.engine.transcribe(samples: samples)
+        client.modelLanguages = { [weak self] id in
+            guard let model = self?.models.first(where: { $0.id == id }) else { return ["en"] }
+            return Set(model.capabilities?.asrLanguages ?? ["en"])
         }
-        client.transcribeStreamingAudio = { [weak self] samples, progress in
+        client.translationState = { [weak self] source, target in
+            guard let self, let id = self.selected, let model = self.models.first(where: { $0.id == id }) else { return "unknown" }
+            let pair = source + ">" + target
+            return model.capabilities?.translationPairs.contains(pair) == true ? "downloadable" : "unsupported"
+        }
+        client.transcribeAudio = { [weak self] context, samples in
             guard let self, self.foreground, self.remoteActive else { throw CancellationError() }
-            return try await self.engine.transcribe(samples: samples, progress: progress)
+            return try await self.engine.transcribe(samples: samples, language: context.language)
+        }
+        client.transcribeStreamingAudio = { [weak self] context, samples, progress in
+            guard let self, self.foreground, self.remoteActive else { throw CancellationError() }
+            return try await self.engine.transcribe(samples: samples, language: context.language, progress: progress)
         }
         client.releaseModel = { [weak self] in
             guard let self else { return }
@@ -131,7 +140,8 @@ import WhisperLANTransport
             do {
                 let folder = try await files.verify(model)
                 try Task.checkCancellation()
-                let seconds = try await engine.load(folder: folder)
+                let languages = model.isMultilingual ? ["en", "zh"] : ["en"]
+                let seconds = try await engine.load(folder: folder, requiredLanguages: languages)
                 if generation == token, foreground {
                     selected = model.id; measurement = String(format: "加载 / 预热 %.2f 秒", seconds)
                     status = "模型已加载；连接 Mac 后在 WhisperCaption 点击 Start。"

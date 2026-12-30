@@ -25,7 +25,7 @@ final class ReconnectTests: XCTestCase {
         phone.automaticReconnectEnabled = true
         var reservations = 0, releases = 0
         phone.reserveModel = { reservations += 1; return "base.en" }
-        phone.transcribeAudio = { _ in "fixture" }
+        phone.transcribeAudio = { _, _ in "fixture" }
         phone.releaseModel = { releases += 1 }
         let peer = try await pair(hub, phone)
         _ = try await hub.startMedia(microphone: false)

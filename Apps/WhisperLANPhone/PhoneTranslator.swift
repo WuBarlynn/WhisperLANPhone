@@ -36,11 +36,27 @@ struct PhoneTranslationHost: View {
         // One wake-up also covers a request arriving before prepare() returns.
         let wake = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
+    enum PairState: Equatable { case unknown, preparing, ready, failed, unsupported }
     @Published fileprivate private(set) var plan: SessionPlan?
     @Published private(set) var status = "翻译由手机本地完成，首次使用需同意下载系统语言包。"
-    private var failedPair: String?
+    @Published private(set) var pairStates: [String: PairState] = [:]
     private var foreground = true
     private var decoding = false
+
+    static func key(_ source: String, _ target: String) -> String { source + ">" + target }
+    var pairSummary: String {
+        let ordered = ["en>zh-Hans", "zh-Hans>en"]
+        return ordered.map { key in
+            let label = key.replacingOccurrences(of: ">", with: " → ")
+            switch pairStates[key] ?? .unknown {
+            case .ready: return "\(label)：已就绪"
+            case .preparing: return "\(label)：正在准备"
+            case .failed: return "\(label)：不可用"
+            case .unsupported: return "\(label)：系统不支持"
+            case .unknown: return "\(label)：等待首条字幕"
+            }
+        }.joined(separator: " · ")
+    }
     private struct Job {
         let id: UUID
         let text: String
@@ -52,8 +68,11 @@ struct PhoneTranslationHost: View {
         try Task.checkCancellation()
         guard foreground, job == nil, !decoding else { throw TransportError.notReady }
         if source == target { return text }
-        let id = UUID(), key = source + ">" + target
-        guard failedPair != key else { throw TransportError.notReady }
+        let id = UUID(), key = Self.key(source, target)
+        guard source == "en" || source == "zh-Hans", target == "en" || target == "zh-Hans" else {
+            throw TransportError.invalidMessage
+        }
+        guard pairStates[key] != .failed, pairStates[key] != .unsupported else { throw TransportError.notReady }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 job = Job(id: id, text: text, continuation: continuation)
@@ -61,6 +80,7 @@ struct PhoneTranslationHost: View {
                     plan?.wake.continuation.finish()
                     plan = SessionPlan(key: key, configuration: .init(
                         source: Locale.Language(identifier: source), target: Locale.Language(identifier: target)))
+                    pairStates[key] = .preparing
                 }
                 status = "正在准备或执行本地翻译（\(source) → \(target)）"
                 plan?.wake.continuation.yield(())
@@ -70,7 +90,10 @@ struct PhoneTranslationHost: View {
         }
     }
 
-    func retry() { failedPair = nil; status = "下一条字幕将重新准备本地翻译。" }
+    func retry() {
+        for (key, state) in pairStates where state == .failed { pairStates[key] = .unknown }
+        status = "下一条字幕将重新准备本地翻译。"
+    }
 
     private func invalidatePlan() {
         plan?.wake.continuation.finish()
@@ -99,6 +122,7 @@ struct PhoneTranslationHost: View {
         do {
             try Task.checkCancellation()
             try await owned.prepare()
+            pairStates[active.key] = .ready
             for await _ in active.wake.stream {
                 try Task.checkCancellation()
                 guard plan?.id == planID, foreground else { return }
@@ -125,8 +149,8 @@ struct PhoneTranslationHost: View {
                 status = "翻译会话已中断，下一条字幕会重新准备。"
                 current?.continuation.resume(throwing: CancellationError())
             } else {
-                failedPair = active.key
-                status = "翻译未就绪，请允许系统语言包下载，或检查语言支持后重试。"
+                pairStates[active.key] = .failed
+                status = "翻译未就绪，请允许系统语言包下载，或检查语言支持后重试。另一方向不受影响。"
                 current?.continuation.resume(throwing: error)
             }
         }

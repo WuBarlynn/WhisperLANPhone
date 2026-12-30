@@ -173,7 +173,8 @@ private struct ConversationBubble: View {
             if !row.translations.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Divider().padding(.bottom, 2)
-                    Text("译文").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                    Text(row.translations.first?.target == "en" ? "English translation" : "译文")
+                        .font(.caption2.weight(.medium)).foregroundStyle(.secondary)
                     ForEach(Array(row.translations.enumerated()), id: \.offset) { _, translation in
                         if translation.original != row.original {
                             Text(translation.original).font(.caption).foregroundStyle(.secondary)

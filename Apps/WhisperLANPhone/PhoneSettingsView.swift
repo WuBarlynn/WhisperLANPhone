@@ -109,9 +109,10 @@ private struct PhoneSettingsDetail: View {
     private var translationSettings: some View {
         Section("iPhone 本地翻译") {
             Label(translator.status, systemImage: "character.bubble")
+            Text(translator.pairSummary).font(.caption).monospacedDigit()
             Button("重试翻译") { translator.retry() }
-            Text("首次使用某种语言时，系统会提示下载语言包。准备完成后在本机翻译，原文和译文会同时显示在本机并回传 Mac。")
-            Text("目标语言及自动翻译开关沿用 Mac 设置。系统声音自动翻译需在 Mac 开启翻译；麦克风沿用 Mac 手动翻译操作。")
+            Text("首次使用某种语言时，系统会提示下载语言包。两个方向各自准备：系统声音 en → zh-Hans，麦克风 zh-Hans → en。一个方向不可用时另一方向继续翻译，原文始终保留。")
+            Text("自动翻译开关沿用 Mac 设置；关闭总开关后仍可在 Mac 手动补译选中条目。")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -145,13 +146,23 @@ private struct PhoneSettingsDetail: View {
                     }
                 }
     }
+    private func modelTitle(_ model: ModelEntry) -> String {
+        switch model.id {
+        case "base.en": return "Base 英语"
+        case "small.en": return "Small 英语"
+        case "medium.en": return "Medium 英语 · 实验"
+        case "base": return "Base 多语 · 中英双向"
+        case "small": return "Small 多语 · 中英双向"
+        default: return model.id
+        }
+    }
     private var modelSettings: some View {
                 Section("按需下载模型") {
                     Toggle("允许蜂窝网络下载", isOn: $controller.allowCellular).disabled(controller.busy)
                     ForEach(controller.models) { model in
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text(model.id == "medium.en" ? "Medium 英语 · 实验" : model.id == "base.en" ? "Base 英语" : "Small 英语")
+                                Text(modelTitle(model))
                                     .font(.headline)
                                 Spacer()
                                 if controller.selected == model.id { Text("已加载").foregroundStyle(.green) }
@@ -160,6 +171,12 @@ private struct PhoneSettingsDetail: View {
                             Text(ByteCountFormatter.string(fromByteCount: model.totalBytes, countStyle: .file))
                             Text("版本 \(model.modelRevision.prefix(10)) · \(model.files.count) 个文件")
                                 .font(.caption).foregroundStyle(.secondary)
+                            if let capabilities = model.capabilities {
+                                Text(capabilities.multilingual
+                                     ? "多语识别 \(capabilities.asrLanguages.joined(separator: " / ")) · 翻译 en → zh-Hans、zh-Hans → en"
+                                     : "英语识别 · 仅用于原有英语模式")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                             if controller.operation == model.id, controller.totalBytes == model.totalBytes {
                                 ProgressView(value: Double(controller.downloadedBytes), total: Double(controller.totalBytes))
                                 Text("\(ByteCountFormatter.string(fromByteCount: controller.downloadedBytes, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: controller.totalBytes, countStyle: .file))")

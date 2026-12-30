@@ -18,8 +18,8 @@ private final class SerialWhisper: @unchecked Sendable {
             verbose: false, prewarm: true, load: true, download: false)
         return try await SerialWhisper(WhisperKit(config))
     }
-    func transcribe(_ audio: [Float], progress: (@Sendable (String) -> Void)? = nil) async throws -> String {
-        let options = DecodingOptions(verbose: false, task: .transcribe, language: "en",
+    func transcribe(_ audio: [Float], language: String, progress: (@Sendable (String) -> Void)? = nil) async throws -> String {
+        let options = DecodingOptions(verbose: false, task: .transcribe, language: language,
             temperatureFallbackCount: 0, detectLanguage: false, skipSpecialTokens: true,
             withoutTimestamps: true, wordTimestamps: false, concurrentWorkerCount: 1)
         return try await kit.transcribe(audioArray: audio, decodeOptions: options, callback: { update in
@@ -29,6 +29,26 @@ private final class SerialWhisper: @unchecked Sendable {
                 return nil
             })
             .map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    /// Proves the loaded tokenizer really carries each requested prompt token.
+    /// A directory name or a catalog flag cannot substitute for this check.
+    @discardableResult
+    func validate(languages: [String]) throws -> [String: Int] {
+        guard let tokenizer = kit.tokenizer else { throw ModelFileError.tokenizerMismatch("分词器未加载") }
+        var ids: [String: Int] = [:]
+        for language in languages {
+            guard let id = tokenizer.convertTokenToId("<|\(language)|>") else {
+                throw ModelFileError.tokenizerMismatch("缺少 <|\(language)|> 提示令牌")
+            }
+            ids[language] = id
+        }
+        if let english = ids["en"], let chinese = ids["zh"], english == chinese {
+            throw ModelFileError.tokenizerMismatch("中英语言令牌相同")
+        }
+        guard tokenizer.convertTokenToId("<|transcribe|>") != nil else {
+            throw ModelFileError.tokenizerMismatch("缺少 <|transcribe|> 任务令牌")
+        }
+        return ids
     }
     func unload() async { await kit.unloadModels() }
 }
@@ -42,7 +62,7 @@ struct ProbeTranscription: Sendable {
 actor InferenceEngine {
     private var model: SerialWhisper?
     private var inFlight = false
-    func load(folder: URL) async throws -> Double {
+    func load(folder: URL, requiredLanguages: [String] = ["en"]) async throws -> Double {
         guard !inFlight else { throw ModelFileError.busy }
         inFlight = true; defer { inFlight = false }
         if let model { await model.unload() }
@@ -50,6 +70,8 @@ actor InferenceEngine {
         try Task.checkCancellation()
         let start = ContinuousClock.now
         let loaded = try await SerialWhisper.load(folder: folder)
+        do { try loaded.validate(languages: requiredLanguages) }
+        catch { await loaded.unload(); throw error }
         if Task.isCancelled { await loaded.unload(); throw CancellationError() }
         model = loaded
         return Self.seconds(start.duration(to: .now))
@@ -88,18 +110,20 @@ actor InferenceEngine {
         }
         try Task.checkCancellation()
         let start = ContinuousClock.now
-        let text = try await model.transcribe(pcm.map { Float($0) / 32768 })
+        let text = try await model.transcribe(pcm.map { Float($0) / 32768 }, language: RecognitionLanguage.english)
         try Task.checkCancellation()
         return ProbeTranscription(text: text, audioSeconds: Double(pcm.count) / 16000,
                                   decodeSeconds: Self.seconds(start.duration(to: .now)))
     }
-    func transcribe(samples: [Float], progress: (@Sendable (String) -> Void)? = nil) async throws -> String {
+    func transcribe(samples: [Float], language: String = RecognitionLanguage.english,
+                    progress: (@Sendable (String) -> Void)? = nil) async throws -> String {
         guard !inFlight else { throw ModelFileError.busy }
         guard let model else { throw ModelFileError.missingFile }
+        guard RecognitionLanguage.isValidASR(language) else { throw ModelFileError.unsupportedLanguage(language) }
         guard (1600...128000).contains(samples.count), samples.allSatisfy({ $0.isFinite }) else { throw ModelFileError.invalidCatalog }
         inFlight = true; defer { inFlight = false }
         try Task.checkCancellation()
-        let text = try await model.transcribe(samples, progress: progress)
+        let text = try await model.transcribe(samples, language: language, progress: progress)
         try Task.checkCancellation()
         return text
     }

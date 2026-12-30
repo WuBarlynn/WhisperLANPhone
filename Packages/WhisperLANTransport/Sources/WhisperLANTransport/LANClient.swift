@@ -27,10 +27,35 @@ import WhisperLANCore
     @Published public private(set) var probeSamples: UInt64 = 0
     /// Reservation must fail when model management or an earlier decode is still running.
     public var reserveModel: (() throws -> String)?
+    /// Languages the loaded model can actually decode, verified at load time.
+    public var modelLanguages: ((String) -> Set<String>)?
+    /// Translation availability for a ready echo: ready, downloadable, unsupported or unknown.
+    public var translationState: ((String, String) -> String)?
+    @Published public private(set) var negotiatedMediaVersions: Set<Int> = [4]
+    @Published public private(set) var negotiatedFeatures: Set<String> = []
+    /// Fixture seams. Production always offers both versions and both features.
+    public var mediaVersionOffer = "4,5"
+    public var captionFeatureOffer = "origin1,commit1"
     public var transcribeStreamingAudio: StreamingTranscriber?
-    public var transcribeAudio: (([Float]) async throws -> String)?
+    public var transcribeAudio: ((RecognitionContext, [Float]) async throws -> String)?
     public var translateText: ((String, String, String) async throws -> String)?
     private var translationCache: [PhoneTranslation] = []
+    private struct PendingLiveBatch {
+        let requestID: UUID
+        let batchID: String
+        let audioSource: AudioSource
+        let captionID: UUID
+        let mediaSessionID: UUID
+        let streamID: UInt32
+        let bubbleRevision: Int
+        let policyEpoch: UInt64
+        let generation: UUID
+        let parts: [PhoneTranslation]
+        let spans: [TranslationSpan]
+        var expiry: Task<Void, Never>?
+    }
+    private var pendingLive: PendingLiveBatch?
+    private var committedBatches: [String] = []
     private var translationTask: Task<Void, Never>?
     private var translationDeadlineTask: Task<Void, Never>?
     private var translationRequestID: UUID?
@@ -141,7 +166,8 @@ import WhisperLANCore
         guard let pair else { throw TransportError.authenticationFailed }
         nonce = try SecureRandom.bytes(); phase = .hello; setDeadline(10)
         let m = WireMessage("auth.hello", body: ["pair_id": pair.id.text, "initiator_id": pair.localId.text,
-            "responder_id": pair.remoteId.text, "client_nonce": nonce.base64URL, "purpose": "media"])
+            "responder_id": pair.remoteId.text, "client_nonce": nonce.base64URL, "purpose": "media",
+            "media_versions": mediaVersionOffer, "caption_features": captionFeatureOffer])
         awaiting = m.messageId; try await socket.send(m)
     }
     private func receive(_ data: Data, binary: Bool, socket: WebSocketPeer) async throws {
@@ -170,6 +196,16 @@ import WhisperLANCore
             let message = try MediaMessage.decode(data)
             if case .start(let streams) = message.body {
                 guard declinedSession == nil, media == nil || media?.closed == true else { throw TransportError.busy }
+                if message.version == 5 {
+                    guard negotiatedMediaVersions.contains(5),
+                          negotiatedFeatures.isSuperset(of: ["origin1", "commit1"]) else {
+                        try await declineMedia(message.sessionID, reason: "两端未协商成功 v5 双向字幕，请升级后重新连接", socket: socket); return
+                    }
+                } else {
+                    guard negotiatedMediaVersions.contains(4) else {
+                        try await declineMedia(message.sessionID, reason: "两端没有兼容的媒体版本", socket: socket); return
+                    }
+                }
                 guard let reserveModel, let transcribeAudio, let releaseModel else {
                     try await declineMedia(message.sessionID, reason: "请先在手机加载模型", socket: socket); return
                 }
@@ -178,11 +214,28 @@ import WhisperLANCore
                 catch {
                     try await declineMedia(message.sessionID, reason: "请在手机前台加载模型并结束当前操作", socket: socket); return
                 }
+                if message.version == 4, !model.hasSuffix(".en") {
+                    releaseModel()
+                    try await declineMedia(message.sessionID, reason: "旧版 Mac 仅支持英语模型，请切换为 base.en / small.en / medium.en", socket: socket)
+                    return
+                }
+                let allowed = modelLanguages?(model) ?? ["en"]
+                if let unsupported = streams.first(where: { !allowed.contains($0.recognitionLanguage) }) {
+                    releaseModel()
+                    try await declineMedia(message.sessionID,
+                        reason: "当前模型不支持 \(unsupported.recognitionLanguage) 识别，请加载多语模型", socket: socket)
+                    return
+                }
                 do {
-                    cancelTranslation()
+                    // A translation that started before this media session may still be
+                    // running. Let it finish and return to the Mac; the reset generation
+                    // keeps its result out of the new phone timeline. Cancelling here would
+                    // turn an ordinary Start into a spurious translation failure.
+                    pendingLive?.expiry?.cancel(); pendingLive = nil; committedBatches.removeAll()
                     captionFeed.reset(); translationCache.removeAll()
                     mediaStatistics = MediaStatistics(segmentation: segmentation, livePreview: livePreview)
-                    media = try MediaReceiver(id: message.sessionID, streams: streams, socket: socket, transcribe: transcribeAudio, streaming: transcribeStreamingAudio, release: releaseModel,
+                    media = try MediaReceiver(id: message.sessionID, streams: streams, socket: socket, version: message.version,
+                        transcribe: transcribeAudio, streaming: transcribeStreamingAudio, release: releaseModel,
                         onStatus: { [weak self] status, active in
                             guard let self, self.media?.id == message.sessionID else { return }
                             self.status = status; self.mediaActive = active
@@ -191,11 +244,23 @@ import WhisperLANCore
                             self.mediaStatistics = statistics
                         }, onCaption: { [weak self] caption, source in
                             guard let self, self.media?.id == message.sessionID else { return }
-                            self.captionFeed.record(caption, source: source)
+                            self.captionFeed.record(caption, source: source,
+                                                    originMicros: self.media?.origin(for: source))
                         })
                     media?.setThermalConstrained(thermalConstrained)
-                    try await socket.send(MediaMessage(sessionID: message.sessionID, body: .ready(model: model, language: "en", capacity: 32000)).encoded(), binary: false)
-                    mediaActive = true; status = "正在接收 Mac 音频并转录（英语）"
+                    let body: MediaMessage.Body
+                    if message.version == 5 {
+                        let ready = streams.map {
+                            ReadyStream(id: $0.id, source: $0.source, asr: $0.recognitionLanguage, target: $0.translationTarget,
+                                        translation: translationState?($0.recognitionLanguage, $0.translationTarget) ?? "unknown")
+                        }
+                        body = .readyStreams(model: model, capacity: 32000, streams: ready)
+                    } else {
+                        body = .ready(model: model, language: "en", capacity: 32000)
+                    }
+                    try await socket.send(MediaMessage(sessionID: message.sessionID, body: body, version: message.version).encoded(), binary: false)
+                    mediaActive = true
+                    status = message.version == 5 ? "正在接收 Mac 双路音频（系统 en → zh-Hans，麦克风 zh → en）" : "正在接收 Mac 音频并转录（英语）"
                 } catch {
                     if let media, media.id == message.sessionID { media.cancel() } else { releaseModel() }
                     throw error
@@ -238,6 +303,13 @@ import WhisperLANCore
             let destination = try pendingEndpoint ?? PeerEndpoint(host: pair.host, port: pair.port)
             self.pair = try store.updateEndpoint(of: pair, to: destination)
             pendingEndpoint = nil; refresh()
+            if let text = m.body["media_versions"] {
+                let values = text.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                guard !values.isEmpty, values.allSatisfy({ $0 == 4 || $0 == 5 }) else { throw TransportError.invalidMessage }
+                negotiatedMediaVersions = Set(values)
+            } else { negotiatedMediaVersions = [4] }
+            negotiatedFeatures = Set((m.body["caption_features"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+                .intersection(["origin1", "commit1"])
             phase = .authenticated; nonce = Data(); awaiting = nil; deadlineTask?.cancel(); deadlineTask = nil
             let recovered = reconnecting
             cancelReconnect()
@@ -245,6 +317,10 @@ import WhisperLANCore
             status = recovered ? "已重新连接 Mac；上一段录音已停止，请在 Mac 点击 Start 开始新会话。" : "已连接 Mac；加载模型后可在 Mac 开始识别"
         case "translate.request":
             guard phase == .authenticated else { throw TransportError.authenticationFailed }
+            if m.body["scope"] != nil {
+                try await receiveBilingualRequest(m, socket: socket)
+                return
+            }
             let original = try m.required("original"), source = try m.required("source"), target = try m.required("target")
             try PhoneTranslation.validate(text: original, source: source, target: target)
             guard translationTask == nil, let translateText else {
@@ -289,10 +365,14 @@ import WhisperLANCore
                                 if self.translationCache.count > 48 { self.translationCache.removeFirst(self.translationCache.count - 48) }
                             }
                         }
-                        guard self.socket === socket, self.connected,
-                              self.captionFeed.generation == displayGeneration else { throw TransportError.disconnected }
+                        guard self.socket === socket, self.connected else { throw TransportError.disconnected }
                         parts.append(value)
-                        self.captionFeed.record(parts, generation: displayGeneration, audioSource: audioSource, captionID: captionID, associations: associations)
+                        // A media Start between request and reply retires the old display
+                        // generation. Return the verified result to the Mac, but never write
+                        // it into the new phone timeline.
+                        if self.captionFeed.generation == displayGeneration {
+                            self.captionFeed.record(parts, generation: displayGeneration, audioSource: audioSource, captionID: captionID, associations: associations)
+                        }
                     }
                     let translated = parts.map(\.translated).reduce("", CaptionPunctuation.join)
                     guard !translated.isEmpty, translated.utf8.count <= 4096 else { throw TransportError.notReady }
@@ -311,6 +391,14 @@ import WhisperLANCore
                 guard let self, self.translationRequestID == m.messageId else { return }
                 self.translationTask?.cancel()
             }
+        case "translate.commit":
+            guard phase == .authenticated else { throw TransportError.authenticationFailed }
+            try await commitBilingual(m, socket: socket)
+        case "translate.discard":
+            guard phase == .authenticated else { throw TransportError.authenticationFailed }
+            guard let batch = m.body["batch_id"], m.replyTo == pendingLive?.requestID,
+                  batch == pendingLive?.batchID else { return }
+            pendingLive?.expiry?.cancel(); pendingLive = nil
         case "probe.start":
             guard phase == .authenticated, receiver == nil, media == nil || media?.closed == true, let stream = UInt32(try m.required("stream_id")), stream > 0 else { throw TransportError.invalidMessage }
             receiver = try ReceiveWindow(streamID: stream, capacity: 3200); probeFrames = 0; probeSamples = 0
@@ -323,6 +411,160 @@ import WhisperLANCore
             status = "合成 PCM 测试通过：50 帧 / 80000 样本"
         default: throw TransportError.invalidMessage
         }
+    }
+    private func bilingualError(_ request: WireMessage, reason: String, socket: WebSocketPeer) async throws {
+        try await socket.send(WireMessage("translate.error", body: ["reason": reason], replyTo: request.messageId))
+    }
+    private func receiveBilingualRequest(_ m: WireMessage, socket: WebSocketPeer) async throws {
+        guard negotiatedMediaVersions.contains(5), negotiatedFeatures.contains("commit1") else {
+            try await bilingualError(m, reason: "v5_unavailable", socket: socket); return
+        }
+        guard translationTask == nil, translationRequestID == nil else {
+            try await bilingualError(m, reason: "translation_busy", socket: socket); return
+        }
+        guard let original = m.body["original"], let source = m.body["source"], let target = m.body["target"],
+              let scope = TranslationScope(rawValue: m.body["scope"] ?? ""),
+              let audioSource = AudioSource(rawValue: m.body["audio_source"] ?? ""),
+              let captionID = UUID(uuidString: m.body["caption_id"] ?? ""),
+              let streamID = UInt32(m.body["stream_id"] ?? ""),
+              let revision = Int(m.body["bubble_revision"] ?? ""),
+              let epoch = UInt64(m.body["policy_epoch"] ?? ""),
+              let batchID = m.body["batch_id"], !batchID.isEmpty, batchID.utf8.count <= 128,
+              (try? PhoneTranslation.validate(text: original, source: source, target: target)) != nil,
+              (1...4096).contains(revision) else {
+            try await bilingualError(m, reason: "identity_mismatch", socket: socket); return
+        }
+        let mediaSessionID = UUID(uuidString: m.body["media_session_id"] ?? "")
+        let spansText = m.body["spans"] ?? ""
+        var spans: [TranslationSpan] = []
+        if scope == .live {
+            guard mediaSessionID != nil, streamID > 0, let decoded = try? TranslationSpan.decodeList(spansText) else {
+                try await bilingualError(m, reason: "identity_mismatch", socket: socket); return
+            }
+            spans = decoded
+        } else {
+            guard spansText.isEmpty, mediaSessionID == nil else {
+                try await bilingualError(m, reason: "identity_mismatch", socket: socket); return
+            }
+        }
+        let pieces = CaptionPunctuation.split(original, maximumParts: 32)
+        if scope == .live {
+            guard pieces.count == spans.count else {
+                try await bilingualError(m, reason: "span_mismatch", socket: socket); return
+            }
+            let bytes = Array(original.utf8)
+            for (piece, span) in zip(pieces, spans) {
+                guard span.pieceEnd <= bytes.count,
+                      let text = String(bytes: bytes[span.pieceStart..<span.pieceEnd], encoding: .utf8),
+                      text == piece.text else {
+                    try await bilingualError(m, reason: "span_mismatch", socket: socket); return
+                }
+            }
+        }
+        guard let translateText else {
+            try await bilingualError(m, reason: "translation_unavailable", socket: socket); return
+        }
+        let displayGeneration = captionFeed.generation
+        let requestID = m.messageId
+        @MainActor func finish(_ parts: [PhoneTranslation]) async throws {
+            if scope == .live, let mediaSessionID {
+                pendingLive?.expiry?.cancel()
+                var pending = PendingLiveBatch(requestID: requestID, batchID: batchID, audioSource: audioSource,
+                    captionID: captionID, mediaSessionID: mediaSessionID, streamID: streamID,
+                    bubbleRevision: revision, policyEpoch: epoch, generation: displayGeneration,
+                    parts: parts, spans: spans, expiry: nil)
+                pending.expiry = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                    guard let self, self.pendingLive?.batchID == batchID, self.pendingLive?.requestID == requestID else { return }
+                    self.pendingLive?.expiry?.cancel(); self.pendingLive = nil
+                }
+                pendingLive = pending
+            }
+            var body = m.body
+            body["translated"] = parts.map(\.translated).reduce("", CaptionPunctuation.join)
+            guard let translated = body["translated"], !translated.isEmpty, translated.utf8.count <= 4096 else {
+                throw TransportError.notReady
+            }
+            try await socket.send(WireMessage("translate.result", body: body, replyTo: requestID))
+        }
+        translationRequestID = requestID
+        translationTask = Task { [weak self, weak socket] in
+            guard let self else { return }
+            defer {
+                if self.translationRequestID == requestID {
+                    self.translationDeadlineTask?.cancel(); self.translationDeadlineTask = nil
+                    self.translationTask = nil; self.translationRequestID = nil
+                }
+            }
+            guard let socket else { return }
+            do {
+                var parts: [PhoneTranslation] = []
+                for piece in pieces {
+                    try Task.checkCancellation()
+                    let cached = self.translationCache.last {
+                        $0.original == piece.text && $0.source == source && $0.target == target
+                    }
+                    let value: PhoneTranslation
+                    if let cached { value = cached }
+                    else {
+                        let text = try await translateText(piece.text, source, target)
+                        try Task.checkCancellation()
+                        guard !text.isEmpty else { throw TransportError.notReady }
+                        guard text.utf8.count <= 4096 else {
+                            try await self.bilingualError(m, reason: "too_large", socket: socket); return
+                        }
+                        value = PhoneTranslation(original: piece.text, translated: text, source: source, target: target)
+                        if self.captionFeed.generation == displayGeneration {
+                            self.translationCache.append(value)
+                            if self.translationCache.count > 48 { self.translationCache.removeFirst(self.translationCache.count - 48) }
+                        }
+                    }
+                    guard self.socket === socket, self.connected else { throw TransportError.disconnected }
+                    parts.append(value)
+                }
+                try await finish(parts)
+            } catch {
+                if self.pendingLive?.requestID == requestID {
+                    self.pendingLive?.expiry?.cancel(); self.pendingLive = nil
+                }
+                if self.socket === socket, self.connected {
+                    try? await self.bilingualError(m, reason: "translation_failed", socket: socket)
+                }
+            }
+        }
+        translationDeadlineTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(55)) } catch { return }
+            guard let self, self.translationRequestID == requestID else { return }
+            self.translationTask?.cancel()
+        }
+    }
+    private func commitBilingual(_ m: WireMessage, socket: WebSocketPeer) async throws {
+        guard let batch = m.body["batch_id"], let requestID = m.replyTo, !batch.isEmpty else {
+            throw TransportError.invalidMessage
+        }
+        if committedBatches.contains(batch) {
+            try await socket.send(WireMessage("translate.committed",
+                body: ["request_id": requestID.uuidString, "batch_id": batch], replyTo: m.messageId))
+            return
+        }
+        guard let pending = pendingLive, pending.batchID == batch, pending.requestID == requestID,
+              m.body["media_session_id"] == pending.mediaSessionID.uuidString,
+              m.body["stream_id"] == String(pending.streamID),
+              m.body["bubble_revision"] == String(pending.bubbleRevision),
+              m.body["policy_epoch"] == String(pending.policyEpoch),
+              m.body["caption_id"] == pending.captionID.uuidString else { return }
+        pending.expiry?.cancel()
+        guard pending.generation == captionFeed.generation, media?.id == pending.mediaSessionID else {
+            pendingLive = nil; return
+        }
+        let written = captionFeed.record(pending.parts, generation: pending.generation,
+            audioSource: pending.audioSource, captionID: pending.captionID, spans: pending.spans)
+        pendingLive = nil
+        guard written else { return }
+        committedBatches.append(batch)
+        if committedBatches.count > 32 { committedBatches.removeFirst(committedBatches.count - 32) }
+        try await socket.send(WireMessage("translate.committed",
+            body: ["request_id": requestID.uuidString, "batch_id": batch], replyTo: m.messageId))
     }
     private func declineMedia(_ id: UUID, reason: String, socket: WebSocketPeer) async throws {
         status = reason; mediaActive = false; declinedSession = id
@@ -365,6 +607,7 @@ import WhisperLANCore
         // does not prove that its underlying translation operation has stopped.
     }
     private func clear() {
+        pendingLive?.expiry?.cancel(); pendingLive = nil; committedBatches.removeAll()
         captionFeed.reset(); translationCache.removeAll()
         cancelTranslation()
         media?.cancel(); media = nil; mediaActive = false; declinedSession = nil
