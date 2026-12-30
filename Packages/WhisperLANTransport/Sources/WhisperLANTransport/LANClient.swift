@@ -179,7 +179,10 @@ import WhisperLANCore
                     try await declineMedia(message.sessionID, reason: "请在手机前台加载模型并结束当前操作", socket: socket); return
                 }
                 do {
-                    cancelTranslation()
+                    // A translation that started before this media session may still be
+                    // running. Let it finish and return to the Mac; the reset generation
+                    // keeps its result out of the new phone timeline. Cancelling here would
+                    // turn an ordinary Start into a spurious translation failure.
                     captionFeed.reset(); translationCache.removeAll()
                     mediaStatistics = MediaStatistics(segmentation: segmentation, livePreview: livePreview)
                     media = try MediaReceiver(id: message.sessionID, streams: streams, socket: socket, transcribe: transcribeAudio, streaming: transcribeStreamingAudio, release: releaseModel,
@@ -289,10 +292,14 @@ import WhisperLANCore
                                 if self.translationCache.count > 48 { self.translationCache.removeFirst(self.translationCache.count - 48) }
                             }
                         }
-                        guard self.socket === socket, self.connected,
-                              self.captionFeed.generation == displayGeneration else { throw TransportError.disconnected }
+                        guard self.socket === socket, self.connected else { throw TransportError.disconnected }
                         parts.append(value)
-                        self.captionFeed.record(parts, generation: displayGeneration, audioSource: audioSource, captionID: captionID, associations: associations)
+                        // A media Start between request and reply retires the old display
+                        // generation. Return the verified result to the Mac, but never write
+                        // it into the new phone timeline.
+                        if self.captionFeed.generation == displayGeneration {
+                            self.captionFeed.record(parts, generation: displayGeneration, audioSource: audioSource, captionID: captionID, associations: associations)
+                        }
                     }
                     let translated = parts.map(\.translated).reduce("", CaptionPunctuation.join)
                     guard !translated.isEmpty, translated.utf8.count <= 4096 else { throw TransportError.notReady }

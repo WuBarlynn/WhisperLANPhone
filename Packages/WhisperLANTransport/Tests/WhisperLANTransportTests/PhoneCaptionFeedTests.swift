@@ -28,22 +28,23 @@ final class PhoneCaptionFeedTests: XCTestCase {
         XCTAssertEqual(feed.timeline().count, 1)
         XCTAssertEqual(feed.timeline()[0].translations.map(\.translated), ["我们可以说完这句话。"])
     }
-    @MainActor func testUnpunctuatedAudioChunksMergeAndPunctuationSplitsStableBubbles() {
+    @MainActor func testUnpunctuatedAudioChunksMergeAndSentenceSplitsStableBubbles() {
         let feed = PhoneCaptionFeed(), first = UUID(), second = UUID()
         feed.record(.init(streamID: 1, segmentID: first, start: 0, end: 100, text: "We can"), source: .system)
         feed.record(.init(streamID: 1, segmentID: second, start: 100, end: 200, text: "continue, then finish.", isFinal: false), source: .system)
-        XCTAssertEqual(feed.timeline().map(\.original), ["We can continue,", "then finish."])
+        // Commas stay inside the sentence; only a sentence terminator opens a new bubble.
+        XCTAssertEqual(feed.timeline().map(\.original), ["We can continue, then finish."])
         XCTAssertEqual(feed.timeline().first?.id, first)
         let ids = feed.timeline().map(\.id)
         feed.record(.init(streamID: 1, segmentID: second, start: 100, end: 200, text: "continue, then finish.", revision: 2), source: .system)
         XCTAssertEqual(feed.timeline().map(\.id), ids)
         let request = UUID()
-        feed.record([.init(original: "We can continue,", translated: "我们可以继续，", source: "en", target: "zh-Hans"),
-                     .init(original: "then finish.", translated: "然后结束。", source: "en", target: "zh-Hans")], generation: feed.generation, audioSource: .system, captionID: request)
-        XCTAssertEqual(feed.timeline().map { $0.translations.first?.translated }, ["我们可以继续，", "然后结束。"])
-        feed.record([.init(original: "We can continue,", translated: "我们能继续，", source: "en", target: "zh-Hans"),
-                     .init(original: "then finish.", translated: "随后结束。", source: "en", target: "zh-Hans")], generation: feed.generation, audioSource: .system, captionID: request)
-        XCTAssertEqual(feed.translations.count, 2)
+        feed.record([.init(original: "We can continue, then finish.", translated: "我们可以继续，然后结束。", source: "en", target: "zh-Hans")],
+                    generation: feed.generation, audioSource: .system, captionID: request)
+        XCTAssertEqual(feed.timeline().map { $0.translations.first?.translated }, ["我们可以继续，然后结束。"])
+        feed.record([.init(original: "We can continue, then finish.", translated: "我们能继续，随后结束。", source: "en", target: "zh-Hans")],
+                    generation: feed.generation, audioSource: .system, captionID: request)
+        XCTAssertEqual(feed.translations.count, 1)
         XCTAssertTrue(feed.timeline().allSatisfy { $0.translations.count == 1 })
     }
     @MainActor func testDisjointTranslationFragmentsAreOneOrderedResult() {

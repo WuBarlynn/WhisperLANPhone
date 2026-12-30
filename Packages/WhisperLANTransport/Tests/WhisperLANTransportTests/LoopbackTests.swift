@@ -12,27 +12,27 @@ final class LoopbackTests: XCTestCase {
         var calls: [String] = []
         phone.translateText = { original, _, _ in
             calls.append(original)
-            return original == "Hello," ? "你好，" : "世界。"
+            return original == "Hello, world." ? "你好，世界。" : "再见。"
         }
         phone.reserveModel = { "base.en" }; phone.releaseModel = {}
-        phone.transcribeAudio = { _ in "Hello, world." }
+        phone.transcribeAudio = { _ in "Hello, world. Goodbye." }
         hub.start(host: "127.0.0.1", port: 0); try await until { hub.running }
         hub.beginPairing(); phone.pair(using: hub.pairingText, name: "Clause fixture")
         try await until { hub.pendingName != nil }; await hub.approve(); try await until { phone.connected }
         let media = try await hub.startMedia(microphone: false)
         try await media.ingest(Array(repeating: 0.1, count: 1600), source: .system)
         try await media.end(source: .system); try await media.waitForFinish()
-        _ = try await hub.translate(text: "Hello,", source: "en", target: "zh-Hans", audioSource: .system, captionID: UUID())
-        let result = try await hub.translate(text: "Hello, world.", source: "en", target: "zh-Hans", audioSource: .system, captionID: UUID())
-        XCTAssertEqual(result.original, "Hello, world.")
-        XCTAssertEqual(result.translated, "你好，世界。")
-        XCTAssertEqual(calls, ["Hello,", "world."])
-        XCTAssertEqual(phone.captionFeed.timeline().map(\.original), ["Hello,", "world."])
+        _ = try await hub.translate(text: "Hello, world.", source: "en", target: "zh-Hans", audioSource: .system, captionID: UUID())
+        let result = try await hub.translate(text: "Hello, world. Goodbye.", source: "en", target: "zh-Hans", audioSource: .system, captionID: UUID())
+        XCTAssertEqual(result.original, "Hello, world. Goodbye.")
+        XCTAssertEqual(result.translated, "你好，世界。再见。")
+        XCTAssertEqual(calls, ["Hello, world.", "Goodbye."], "Finished sentences are reused; commas stay inside one sentence")
+        XCTAssertEqual(phone.captionFeed.timeline().map(\.original), ["Hello, world.", "Goodbye."])
         XCTAssertEqual(phone.captionFeed.timeline().map { $0.translations.count }, [1, 1])
         phone.disconnect(); try await until { hub.connectedName == nil }
         phone.connect(try XCTUnwrap(phone.peers.first)); try await until { phone.connected }
-        _ = try await hub.translate(text: "Hello,", source: "en", target: "zh-Hans", audioSource: .system)
-        XCTAssertEqual(calls, ["Hello,", "world.", "Hello,"], "Session changes clear the clause cache")
+        _ = try await hub.translate(text: "Hello, world.", source: "en", target: "zh-Hans", audioSource: .system)
+        XCTAssertEqual(calls, ["Hello, world.", "Goodbye.", "Hello, world."], "Session changes clear the clause cache")
     }
     @MainActor func testReplacedPairingCodeCannotPersistTrust() async throws {
         let serverStore = IdentityStore(service: "local.whisperlan.test.qrserver." + UUID().uuidString)
