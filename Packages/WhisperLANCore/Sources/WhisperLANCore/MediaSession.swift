@@ -4,7 +4,14 @@ public enum AudioSource: String, Codable, Sendable, CaseIterable { case system, 
 public struct MediaStream: Codable, Equatable, Sendable {
     public let source: AudioSource
     public let id: UInt32
-    public init(source: AudioSource, id: UInt32) { self.source = source; self.id = id }
+    /// v5 only. v4 streams omit both fields and decode as English.
+    public let asr: String?
+    public let target: String?
+    public init(source: AudioSource, id: UInt32, asr: String? = nil, target: String? = nil) {
+        self.source = source; self.id = id; self.asr = asr; self.target = target
+    }
+    public var recognitionLanguage: String { asr ?? RecognitionLanguage.english }
+    public var translationTarget: String { target ?? RecognitionLanguage.simplifiedChinese }
 }
 public struct MediaCaption: Codable, Equatable, Sendable {
     public let streamID: UInt32
@@ -14,10 +21,14 @@ public struct MediaCaption: Codable, Equatable, Sendable {
     public let text: String
     public let revision: Int
     public let isFinal: Bool
-    public init(streamID: UInt32, segmentID: UUID, start: UInt64, end: UInt64, text: String, revision: Int = 1, isFinal: Bool = true) {
+    /// v5 only: first voiced sample inside [start, end). Ordering across streams
+    /// uses the stream origin plus this absolute sample position.
+    public let voiceStartSample: UInt64?
+    public init(streamID: UInt32, segmentID: UUID, start: UInt64, end: UInt64, text: String, revision: Int = 1,
+                isFinal: Bool = true, voiceStartSample: UInt64? = nil) {
         self.streamID = streamID; self.segmentID = segmentID
         self.start = .init(start); self.end = .init(end); self.text = text
-        self.revision = revision; self.isFinal = isFinal
+        self.revision = revision; self.isFinal = isFinal; self.voiceStartSample = voiceStartSample
     }
 }
 /// Separate typed envelope; connection/auth messages retain their original v1 encoding.

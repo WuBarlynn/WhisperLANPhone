@@ -14,7 +14,15 @@ import urllib.parse
 import urllib.request
 
 SDK_REVISION = 'e2adabbe7d98dc4d0ab9a5b75424ecc42a9cdbef'
-MODELS = ('base.en', 'small.en', 'medium.en')
+MODELS_V1 = ('base.en', 'small.en', 'medium.en')
+MODELS_V2 = ('base', 'small')
+MODELS = MODELS_V1 + MODELS_V2
+
+def capabilities(model_id):
+    if model_id in MODELS_V1:
+        return dict(multilingual=False, asr_languages=['en'], translation_pairs=[])
+    return dict(multilingual=True, asr_languages=['en', 'zh'],
+                translation_pairs=['en>zh-Hans', 'zh-Hans>en'])
 TOKENIZER_FILES = {'tokenizer.json', 'tokenizer_config.json', 'config.json', 'special_tokens_map.json',
                    'vocab.json', 'merges.txt', 'normalizer.json', 'added_tokens.json', 'generation_config.json'}
 
@@ -78,6 +86,7 @@ def inventory():
         entries.append(dict(model_id=name, model_repo='argmaxinc/whisperkit-coreml', model_revision=core['sha'],
                             model_subdirectory=folder, tokenizer_repo=tokenizer_repo,
                             tokenizer_revision=tokenizer['sha'], whisperkit_revision=SDK_REVISION,
+                            capabilities=capabilities(name),
                             total_bytes=sum(f['bytes'] for f in files), files=sorted(files, key=lambda f: f['local_path'])))
     return dict(inventory_version=1, verified_file_bytes=False,
                 generated_at=datetime.now(timezone.utc).isoformat(), models=entries)
@@ -104,9 +113,11 @@ def verify_file(path, item):
         with path.open() as handle: json.load(handle)
     return digest
 
-def download_catalog(source, cache):
+def download_catalog(source, cache, metadata_hashes=False):
     if source.get('inventory_version') != 1 or {m['model_id'] for m in source['models']} != set(MODELS):
-        raise ValueError('Expected all three model inventories')
+        raise ValueError('Expected the three English and two multilingual model inventories')
+    if any(m.get('capabilities') != capabilities(m['model_id']) for m in source['models']):
+        raise ValueError('Model capabilities do not match the catalog version')
     cache.mkdir(parents=True, exist_ok=True)
     cache = cache.resolve()
     entries = []
@@ -120,6 +131,15 @@ def download_catalog(source, cache):
                 raise ValueError('Unexpected repository or revision')
             safe_path(item['remote_path'])
             path = cache / model['model_id'] / revision / relative
+            # Hugging Face publishes the LFS SHA-256 before download. Large weights can
+            # therefore be pinned without fetching them here; small JSON/tokenizer files
+            # are downloaded and hashed so every listed file remains byte-verifiable.
+            digest = item.get('upstream_lfs_sha256') if metadata_hashes else None
+            if digest is not None:
+                if not re.fullmatch(r'[0-9a-f]{64}', digest):
+                    raise ValueError('Unexpected LFS digest')
+                files.append({**{k: item[k] for k in ('source', 'remote_path', 'local_path', 'bytes')}, 'sha256': digest})
+                continue
             # Reject symlinks even if they happen to resolve inside the cache.
             if any(p.is_symlink() for p in [path, *path.parents] if p != cache.parent):
                 raise ValueError('Symlink in download path')
@@ -145,17 +165,19 @@ def download_catalog(source, cache):
                     temporary.unlink(missing_ok=True)
             files.append({**{k: item[k] for k in ('source', 'remote_path', 'local_path', 'bytes')}, 'sha256': digest})
         entries.append({**{k: v for k, v in model.items() if k != 'files'}, 'files': files})
-    return dict(catalog_version=1, verified_file_bytes=True, generated_at=datetime.now(timezone.utc).isoformat(), models=entries)
+    return dict(catalog_version=2, verified_file_bytes=True, generated_at=datetime.now(timezone.utc).isoformat(), models=entries)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--inventory', type=Path, help='Read an existing pinned inventory instead of resolving main')
-    parser.add_argument('--download', action='store_true', help='Download selected Core ML/tokenizer bytes and hash them (over 2 GB)')
+    parser.add_argument('--download', action='store_true', help='Build a verified catalog (over 2 GB unless --metadata-hashes is used)')
+    parser.add_argument('--metadata-hashes', action='store_true',
+                        help='Trust Hugging Face LFS SHA-256 values and download only non-LFS files to hash them')
     parser.add_argument('--cache', type=Path, default=Path('.build/model-cache'))
     args = parser.parse_args()
     result = json.loads(args.inventory.read_text()) if args.inventory else inventory()
-    if args.download: result = download_catalog(result, args.cache)
+    if args.download: result = download_catalog(result, args.cache, metadata_hashes=args.metadata_hashes)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     temp = args.output.with_name(args.output.name + '.tmp')
     temp.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')

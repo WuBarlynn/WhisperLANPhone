@@ -155,7 +155,7 @@ import WhisperLANCore
     }
 }
 
-public typealias StreamingTranscriber = ([Float], @escaping @Sendable (String) -> Void) async throws -> String
+public typealias StreamingTranscriber = (RecognitionContext, [Float], @escaping @Sendable (String) -> Void) async throws -> String
 
 /// Phone side, one SDK decode at a time; cancellation acknowledges only after the model is released.
 @MainActor final class MediaReceiver {
@@ -164,7 +164,7 @@ public typealias StreamingTranscriber = ([Float], @escaping @Sendable (String) -
     private var buffer: DualAudioBuffer?
     private var worker: Task<Void, Never>?
     private var settlement: Task<Void, Never>?
-    private let transcribe: ([Float]) async throws -> String
+    private let transcribe: (RecognitionContext, [Float]) async throws -> String
     private let streaming: StreamingTranscriber?
     private var emitted: [UInt32: (id: UUID, revision: Int)] = [:]
     private var previewCache: [UInt32: (id: UUID, end: UInt64, text: String)] = [:]
@@ -184,7 +184,7 @@ public typealias StreamingTranscriber = ([Float], @escaping @Sendable (String) -
     private var terminalReason = "音频会话已停止，可在 Mac 重新开始"
     private(set) var closed = false
     init(id: UUID, streams: [MediaStream], socket: WebSocketPeer,
-         transcribe: @escaping ([Float]) async throws -> String, streaming: StreamingTranscriber? = nil, release: @escaping () -> Void,
+         transcribe: @escaping (RecognitionContext, [Float]) async throws -> String, streaming: StreamingTranscriber? = nil, release: @escaping () -> Void,
          onStatus: @escaping (String, Bool) -> Void, segmentation: AudioSegmentation = .seconds8, livePreview: Bool = false,
          onStatistics: @escaping (MediaStatistics) -> Void = { _ in },
          onCaption: @escaping (MediaCaption, AudioSource) -> Void = { _, _ in }) throws {
@@ -319,7 +319,9 @@ public typealias StreamingTranscriber = ([Float], @escaping @Sendable (String) -
     }
     private func decode(_ segment: AudioSegment) async throws -> String {
         let samples = segment.samples.map { Float($0) / 32768 }
-        guard statistics.livePreview, let streaming else { return try await transcribe(samples) }
+        let context = RecognitionContext(sessionID: id, streamID: segment.stream.id, source: segment.stream.source,
+                                         language: segment.stream.recognitionLanguage, segmentID: segment.id)
+        guard statistics.livePreview, let streaming else { return try await transcribe(context, samples) }
         let (updates, continuation) = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let pump = Task {
             var last = ""
@@ -333,7 +335,7 @@ public typealias StreamingTranscriber = ([Float], @escaping @Sendable (String) -
             }
         }
         do {
-            let result = try await streaming(samples) { text in continuation.yield(text) }
+            let result = try await streaming(context, samples) { text in continuation.yield(text) }
             continuation.finish(); pump.cancel()
             // Finish an already-sent draft before sending final; no late draft can overwrite final.
             _ = try? await pump.value

@@ -27,8 +27,10 @@ import WhisperLANCore
     @Published public private(set) var probeSamples: UInt64 = 0
     /// Reservation must fail when model management or an earlier decode is still running.
     public var reserveModel: (() throws -> String)?
+    /// Languages the loaded model can actually decode, verified at load time.
+    public var modelLanguages: ((String) -> Set<String>)?
     public var transcribeStreamingAudio: StreamingTranscriber?
-    public var transcribeAudio: (([Float]) async throws -> String)?
+    public var transcribeAudio: ((RecognitionContext, [Float]) async throws -> String)?
     public var translateText: ((String, String, String) async throws -> String)?
     private var translationCache: [PhoneTranslation] = []
     private var translationTask: Task<Void, Never>?
@@ -177,6 +179,13 @@ import WhisperLANCore
                 do { model = try reserveModel() }
                 catch {
                     try await declineMedia(message.sessionID, reason: "请在手机前台加载模型并结束当前操作", socket: socket); return
+                }
+                let allowed = modelLanguages?(model) ?? ["en"]
+                if let unsupported = streams.first(where: { !allowed.contains($0.recognitionLanguage) }) {
+                    releaseModel()
+                    try await declineMedia(message.sessionID,
+                        reason: "当前模型不支持 \(unsupported.recognitionLanguage) 识别，请加载多语模型", socket: socket)
+                    return
                 }
                 do {
                     // A translation that started before this media session may still be

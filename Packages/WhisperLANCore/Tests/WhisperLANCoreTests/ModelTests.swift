@@ -8,11 +8,19 @@ final class ModelTests: XCTestCase {
         for _ in 0..<5 { root.deleteLastPathComponent() }
         return try Data(contentsOf: root.appendingPathComponent("Apps/WhisperLANPhone/Resources/ModelCatalog.json"))
     }
-    func testReleaseCatalogIsVerifiedAndContainsThreeEnglishModels() throws {
+    func testReleaseCatalogKeepsEnglishV1AndAddsTwoMultilingualModels() throws {
         let catalog = try ModelCatalog.read(catalogData())
-        XCTAssertEqual(catalog.models.map(\.modelId), ["base.en", "small.en", "medium.en"])
-        XCTAssertEqual(catalog.models.map(\.files.count), [28, 28, 29])
+        XCTAssertEqual(catalog.catalogVersion, 2)
+        XCTAssertEqual(catalog.models.map(\.modelId), ["base.en", "small.en", "medium.en", "base", "small"])
+        XCTAssertEqual(catalog.models.map(\.files.count), [28, 28, 29, 28, 28])
+        XCTAssertEqual(catalog.models.map(\.isMultilingual), [false, false, false, true, true])
         for model in catalog.models {
+            if model.isMultilingual {
+                XCTAssertTrue(model.canTranscribe("en")); XCTAssertTrue(model.canTranscribe("zh")); XCTAssertFalse(model.canTranscribe("ja"))
+                XCTAssertEqual(Set(model.capabilities?.translationPairs ?? []), ["en>zh-Hans", "zh-Hans>en"])
+            } else {
+                XCTAssertTrue(model.canTranscribe("en")); XCTAssertFalse(model.canTranscribe("zh"))
+            }
             for file in model.files {
                 let url = try model.downloadURL(for: file)
                 XCTAssertEqual(url.scheme, "https")
@@ -21,6 +29,26 @@ final class ModelTests: XCTestCase {
                 XCTAssertFalse(url.path.contains("/main/"))
             }
         }
+    }
+    func testEnglishReceiptIgnoresNewCapabilityFieldsAndMultilingualReceiptDoesNot() throws {
+        let catalog = try ModelCatalog.read(catalogData())
+        let english = try XCTUnwrap(catalog.models.first { $0.modelId == "base.en" })
+        let before = english.receipt
+        var changed = english
+        changed.capabilities = .init(multilingual: false, asrLanguages: ["en", "zh"], translationPairs: [])
+        XCTAssertEqual(changed.receipt, before, "A v1 English installation must not re-download after upgrade")
+        let multilingual = try XCTUnwrap(catalog.models.first { $0.modelId == "base" })
+        var changedMulti = multilingual
+        changedMulti.capabilities = .init(multilingual: true, asrLanguages: ["en"], translationPairs: [])
+        XCTAssertNotEqual(changedMulti.receipt, multilingual.receipt)
+    }
+    func testVersionOneCatalogWithThreeEnglishModelsStillReads() throws {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: catalogData()) as? [String: Any])
+        json["catalog_version"] = 1
+        let models = try XCTUnwrap(json["models"] as? [[String: Any]])
+        json["models"] = Array(models.prefix(3))
+        let catalog = try ModelCatalog.read(JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(catalog.models.count, 3)
     }
     func testUnverifiedCatalogAndPlaceholderRejected() throws {
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: catalogData()) as? [String: Any])

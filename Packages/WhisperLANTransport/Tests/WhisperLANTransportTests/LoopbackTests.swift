@@ -15,7 +15,7 @@ final class LoopbackTests: XCTestCase {
             return original == "Hello, world." ? "你好，世界。" : "再见。"
         }
         phone.reserveModel = { "base.en" }; phone.releaseModel = {}
-        phone.transcribeAudio = { _ in "Hello, world. Goodbye." }
+        phone.transcribeAudio = { _, _ in "Hello, world. Goodbye." }
         hub.start(host: "127.0.0.1", port: 0); try await until { hub.running }
         hub.beginPairing(); phone.pair(using: hub.pairingText, name: "Clause fixture")
         try await until { hub.pendingName != nil }; await hub.approve(); try await until { phone.connected }
@@ -142,7 +142,7 @@ final class LoopbackTests: XCTestCase {
         var busy = false, inFlight = 0, maxFlight = 0
         phone.reserveModel = { guard !busy else { throw TransportError.busy }; busy = true; return "base.en" }
         phone.releaseModel = { busy = false }
-        phone.transcribeAudio = { samples in
+        phone.transcribeAudio = { _, samples in
             inFlight += 1; maxFlight = max(maxFlight, inFlight)
             defer { inFlight -= 1 }
             try await Task.sleep(for: .milliseconds(40))
@@ -179,7 +179,7 @@ final class LoopbackTests: XCTestCase {
         try await until { !busy }
         // Simulate Core ML returning after cancellation: no stale caption may escape.
         var decoding = false, lateCaption = false
-        phone.transcribeAudio = { _ in
+        phone.transcribeAudio = { _, _ in
             decoding = true
             try? await Task.sleep(for: .milliseconds(500))
             return "Cancelled result"
@@ -199,7 +199,7 @@ final class LoopbackTests: XCTestCase {
         let hub = LANHub(store: serverStore), phone = LANClient(store: phoneStore)
         defer { phone.disconnect(); hub.stop() }
         phone.reserveModel = { "base.en" }; phone.releaseModel = {}
-        phone.transcribeAudio = { _ in
+        phone.transcribeAudio = { _, _ in
             try await Task.sleep(for: .milliseconds(40))
             return "Segment fixture"
         }
@@ -252,7 +252,7 @@ final class LoopbackTests: XCTestCase {
         phone.livePreview = true
         phone.reserveModel = { "base.en" }; phone.releaseModel = {}
         var flight = 0, maxFlight = 0
-        phone.transcribeAudio = { samples in
+        phone.transcribeAudio = { _, samples in
             flight += 1; maxFlight = max(maxFlight, flight); defer { flight -= 1 }
             try await Task.sleep(for: .milliseconds(30))
             return (samples.first! > 0 ? "System " : "Microphone ") + (samples.count < 32000 ? "draft" : "corrected words")
@@ -293,7 +293,7 @@ final class LoopbackTests: XCTestCase {
         let hub = LANHub(store: serverStore), phone = LANClient(store: phoneStore)
         var held: CheckedContinuation<String, Never>?
         defer { held?.resume(returning: "Cleanup"); phone.disconnect(); hub.stop() }
-        phone.reserveModel = { "base.en" }; phone.releaseModel = {}; phone.transcribeAudio = { _ in "English original" }
+        phone.reserveModel = { "base.en" }; phone.releaseModel = {}; phone.transcribeAudio = { _, _ in "English original" }
         phone.translateText = { text, source, target in
             XCTAssertEqual(text, "Hello world"); XCTAssertEqual(source, "en"); XCTAssertEqual(target, "zh-Hans")
             return await withCheckedContinuation { held = $0 }
@@ -335,9 +335,9 @@ final class LoopbackTests: XCTestCase {
         var held: CheckedContinuation<String, Never>?
         defer { held?.resume(returning: "Cleanup"); phone.disconnect(); hub.stop() }
         phone.livePreview = true; phone.reserveModel = { "base.en" }; phone.releaseModel = {}
-        phone.transcribeAudio = { _ in XCTFail("Streaming adapter should be used"); return "" }
+        phone.transcribeAudio = { _, _ in XCTFail("Streaming adapter should be used"); return "" }
         var calls = 0
-        phone.transcribeStreamingAudio = { _, progress in
+        phone.transcribeStreamingAudio = { _, _, progress in
             calls += 1; progress("Early words")
             return await withCheckedContinuation { held = $0 }
         }
@@ -372,7 +372,7 @@ final class LoopbackTests: XCTestCase {
         defer { phone.disconnect(); hub.stop() }
         phone.livePreview = true; phone.thermalConstrained = true
         phone.reserveModel = { "base.en" }; phone.releaseModel = {}
-        phone.transcribeAudio = { _ in "Fixture sentence" }
+        phone.transcribeAudio = { _, _ in "Fixture sentence" }
         hub.start(host: "127.0.0.1", port: 0); try await until { hub.running }
         hub.beginPairing(); phone.pair(using: hub.pairingText, name: "Thermal fixture")
         try await until { hub.pendingName != nil }; await hub.approve(); try await until { phone.connected }
@@ -408,7 +408,7 @@ final class LoopbackTests: XCTestCase {
         phone.livePreview = true; phone.segmentation = .seconds4
         phone.reserveModel = { "base.en" }; phone.releaseModel = {}
         var calls = 0
-        phone.transcribeAudio = { _ in
+        phone.transcribeAudio = { _, _ in
             calls += 1
             if calls == 1 { return await withCheckedContinuation { held = $0 } }
             return "Complete sentence"
@@ -448,7 +448,7 @@ final class LoopbackTests: XCTestCase {
         phone.livePreview = true
         phone.reserveModel = { guard !busy else { throw TransportError.busy }; busy = true; return "base.en" }
         phone.releaseModel = { busy = false; releaseCount += 1 }
-        phone.transcribeAudio = { _ in await withCheckedContinuation { decode = $0 } }
+        phone.transcribeAudio = { _, _ in await withCheckedContinuation { decode = $0 } }
         hub.start(host: "127.0.0.1", port: 0); try await until { hub.running }
         hub.beginPairing(); phone.pair(using: hub.pairingText, name: "Stop fixture")
         try await until { hub.pendingName != nil }; await hub.approve(); try await until { phone.connected }
@@ -472,7 +472,7 @@ final class LoopbackTests: XCTestCase {
         XCTAssertEqual(phone.mediaStatistics?.completedSegments, 0)
         XCTAssertEqual(phone.mediaStatistics?.interimUpdates, 0)
         XCTAssertNil(phone.mediaStatistics?.decodingSource); XCTAssertNil(phone.mediaStatistics?.lastDecodeSeconds)
-        phone.transcribeAudio = { _ in "Fresh result" }
+        phone.transcribeAudio = { _, _ in "Fresh result" }
         let fresh = try await hub.startMedia(microphone: false)
         var result = ""
         fresh.onCaption = { _, caption in result = caption.text }
@@ -493,7 +493,7 @@ final class LoopbackTests: XCTestCase {
         var busy = false
         phone.reserveModel = { guard !busy else { throw TransportError.busy }; busy = true; return "base.en" }
         phone.releaseModel = { busy = false }
-        phone.transcribeAudio = { _ in await withCheckedContinuation { decode = $0 } }
+        phone.transcribeAudio = { _, _ in await withCheckedContinuation { decode = $0 } }
         hub.start(host: "127.0.0.1", port: 0); try await until { hub.running }
         hub.beginPairing(); phone.pair(using: hub.pairingText, name: "Overload fixture")
         try await until { hub.pendingName != nil }; await hub.approve(); try await until { phone.connected }
