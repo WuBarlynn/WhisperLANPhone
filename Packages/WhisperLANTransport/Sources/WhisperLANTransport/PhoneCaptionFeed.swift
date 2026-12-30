@@ -45,11 +45,14 @@ import WhisperLANCore
     @Published public private(set) var timelineRows: [Row] = []
     private var cachedGroups: [Group] = []
     private var sequence: UInt64 = 0
+    /// v5 absolute positions include the stream anchor; the timeline shows time
+    /// since the first v5 caption instead of a huge boot-relative value.
+    private var baseline: UInt64?
     public init() {}
     public func latest(_ source: AudioSource) -> Caption? { captions.last { $0.source == source } }
     public func reset() {
         generation = UUID(); sequence = 0; captions.removeAll(); translations.removeAll(); cachedGroups.removeAll()
-        timelineRows = []
+        baseline = nil; timelineRows = []
     }
     func record(_ caption: MediaCaption, source: AudioSource, originMicros: UInt64? = nil) {
         // Empty results retract earlier tokens too; retain their revision/final
@@ -60,6 +63,7 @@ import WhisperLANCore
             let base = origin > UInt64.max / 16 ? UInt64.max : origin * 16
             return base > UInt64.max - voiced ? UInt64.max : base + voiced
         } ?? voiced
+        if originMicros != nil, baseline == nil { baseline = position }
         if let index = captions.firstIndex(where: { $0.id == caption.segmentID }) {
             guard !captions[index].value.isFinal, caption.revision > captions[index].value.revision else { return }
             captions[index] = Caption(source: source, value: caption, order: captions[index].order,
@@ -248,7 +252,8 @@ import WhisperLANCore
                 } else {
                     let digest = Array(SHA256.hash(data: Data("\(caption.id.uuidString):\(index)".utf8)))
                     let id = index == 0 ? caption.id : UUID(uuid: (digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7], digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
-                    result.append(Group(id: id, source: source, start: caption.timelinePosition, order: caption.order * 128 + UInt64(index),
+                    let relative = baseline.map { caption.timelinePosition >= $0 ? caption.timelinePosition - $0 : 0 } ?? caption.timelinePosition
+                    result.append(Group(id: id, source: source, start: relative, order: caption.order * 128 + UInt64(index),
                         text: piece.text, terminated: piece.terminated, final: caption.value.isFinal,
                         pieces: [(pieceID, 0..<piece.text.utf8.count, segmentBytes)]))
                 }
